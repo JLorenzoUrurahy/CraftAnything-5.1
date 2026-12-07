@@ -7,26 +7,20 @@ Este documento existe para que alguém construa o ArkenBook sem precisar
 perguntar nada a ninguém. Onde uma decisão foi tomada, ela está aqui com o
 motivo. Onde a decisão é de quem constrói, está dito que é.
 
-> **Cinco pendências com o dono do produto.** Um revisor leu este documento
-> como se fosse construí-lo e apontou o que ainda falta. As respostas entram
-> aqui assim que existirem; até lá, quem construir deve tratar estes pontos
-> como não decididos e não presumir a resposta:
+> **Decidido pelo dono do produto.** Um revisor leu este documento como se
+> fosse construí-lo e apontou cinco pontos que só o dono podia responder.
+> Todos respondidos; ficam aqui porque mudam o que se constrói:
 >
-> 1. **Amostra sem chave própria.** Existe um capítulo de teste pago pela
->    plataforma, antes do usuário cadastrar a chave dele? Muda o funil e
->    acrescenta um caminho de IA inteiro na fase 1 (seção 12).
-> 2. **Higgsfield e voz do audiobook: chave de quem?** A seção 13 e a 17
->    dizem "por conector" sem dizer quem paga. Se for a plataforma, bate de
->    frente com a anti-meta do ilimitado (seção 5).
-> 3. **Prazo, time e orçamento,** e, se a fase 1 não couber, o que cede
->    primeiro (seção 22). Inclui: existe designer, ou quem constrói também
->    desenha os 30 estilos, as cenas mockup e os templates de capa?
-> 4. **Empresa aberta?** CNPJ, encarregado de dados e conta em gateway são
->    pré-requisito da primeira venda e não dependem de código (seção 20.2).
-> 5. **Os 30 estilos:** existe especificação pronta, ou são 30 projetos
->    gráficos a conceber? E usar os nomes e a identidade dos estilos do
->    produto de referência é decisão do dono, não de quem constrói
->    (seção 15.1).
+> 1. **Amostra grátis: três capítulos**, pagos pela plataforma, com marca
+>    d'água — seção 12.1. É a única exceção à regra de que a IA é paga pelo
+>    cliente.
+> 2. **Higgsfield e ElevenLabs entram**, e **sempre com a chave do usuário**.
+>    São cinco provedores, não três — seções 12, 13 e 17.
+> 3. **Sem prazo e sem time.** O dono constrói sozinho. Não há designer: a
+>    seção 15.1 foi reescrita para que uma pessoa consiga fazer os 30 estilos.
+> 4. **Controlador: Aurora Coach Consulting**, CNPJ no Brasil — seção 20.2.
+> 5. **Os 30 estilos são nossos**, criados do zero, sem usar os nomes nem a
+>    identidade do produto de referência — seção 15.1.
 
 ---
 
@@ -84,7 +78,8 @@ de graça.
 - Não hospedamos nem vendemos os livros dos usuários.
 - Não somos um editor de texto completo tipo Word. Edição é suficiente para
   corrigir e ajustar, não para diagramar à mão.
-- Não cobramos por uso de IA, nem revendemos tokens.
+- Não cobramos por uso de IA, nem revendemos tokens. A única exceção é a
+  amostra de três capítulos (12.1), que é custo de marketing, com teto.
 - Não temos modelo de IA próprio.
 
 ## 5. Anti-metas — o que faria isso falhar mesmo funcionando
@@ -103,8 +98,11 @@ de graça.
 
 - **Preço:** R$ 29,90 por mês, uso ilimitado. Ilimitado é possível porque a
   IA é paga pelo cliente, na conta dele.
-- **Chave do cliente:** o usuário cadastra a própria chave de OpenAI,
-  Anthropic ou Google. A plataforma não cobra pela IA.
+- **Chave do cliente:** o usuário cadastra as próprias chaves — OpenAI,
+  Anthropic e Google para texto e imagem, Higgsfield para imagem e ElevenLabs
+  para a voz do audiobook. A plataforma não cobra pela IA.
+- **Amostra:** três capítulos pagos pela plataforma, uma vez por pessoa, com
+  marca d'água (12.1). É a única IA que sai do nosso bolso.
 - **Guarda da chave:** como o livro é escrito no servidor (ver seção 7), a
   chave fica guardada no servidor, cifrada. Isso é uma responsabilidade
   jurídica real e aparece na política de privacidade (seção 20).
@@ -478,8 +476,19 @@ depois, sobre um capítulo específico.
 
 ## 12. Provedores de IA e modelos (D1, D2)
 
-O usuário escolhe entre **OpenAI, Anthropic e Google**, cadastra a chave dele,
-e seleciona **qualquer modelo que aquela chave alcance**.
+Cinco provedores, todos com chave do próprio usuário:
+
+| Provedor | Para quê |
+|---|---|
+| OpenAI | texto e imagem (GPT Image) |
+| Anthropic | texto |
+| Google | texto e imagem (Imagen/Gemini) |
+| Higgsfield | imagem |
+| ElevenLabs | voz do audiobook |
+
+O usuário cadastra a chave de cada um que quiser usar e seleciona **qualquer
+modelo que aquela chave alcance**. Nenhum é obrigatório: dá para usar só um de
+texto e nunca gerar imagem.
 
 **Listar ao vivo, nunca fixar nomes de modelo no código.** Ao salvar a chave,
 chamar o endpoint de modelos do provedor e mostrar o que voltou. Nomes de
@@ -500,13 +509,65 @@ Isso economiza dinheiro **dele**, e é argumento de venda.
 
 Ao salvar a chave, testar com uma chamada mínima e dizer se funcionou.
 
+### 12.1 A amostra de três capítulos
+
+É a única IA paga pela plataforma, e existe por um motivo de funil: pedir
+chave de API antes da pessoa ver qualquer coisa funcionando mata a conversão.
+Ela escreve três capítulos, vê o PDF, e aí entende por que vale cadastrar.
+
+**O que a amostra dá**
+
+- Três capítulos de um livro só, escritos com a chave da plataforma.
+- Capa gerada. **Sem ilustrações de capítulo** — imagem é o que custa caro;
+  texto de três capítulos custa centavos.
+- Modelo escolhido por nós, barato e rápido. O usuário não escolhe modelo
+  aqui; escolher modelo é o que ele ganha ao assinar.
+- Saída só em PDF, com **marca d'água em todas as páginas**: uma faixa
+  diagonal clara com "Amostra · ArkenBook" e o rodapé com o convite para
+  assinar. Nada de DOCX, EPUB, KDP ou audiobook.
+
+**O que acontece quando ele assina.** O livro da amostra não é jogado fora:
+vira o primeiro livro da biblioteca dele, e os três capítulos são regerados
+sem marca d'água com a chave e o modelo dele, junto com o resto do livro.
+Isso transforma o fim da amostra em começo de uso, em vez de recomeço.
+
+**Impedir que a pessoa faça várias contas.** Esta é a parte difícil, e a
+resposta tem três camadas, da mais fraca para a mais forte:
+
+1. **E-mail descartável bloqueado.** Lista de domínios temporários,
+   atualizada. Custa nada e corta o atalho mais preguiçoso.
+2. **Telefone verificado por SMS.** Um número, uma amostra, para sempre. É a
+   trava de verdade: no Brasil, conseguir número novo dá trabalho e custa
+   dinheiro — mais do que os três capítulos valem. Guardar o telefone
+   cifrado e só como impressão digital (hash), nunca em texto, e declarar
+   isso na política de privacidade.
+3. **Teto de orçamento do dia, para a amostra inteira.** Um valor máximo que
+   a plataforma gasta por dia com amostras, somando todo mundo. Batido o
+   teto, a amostra fica indisponível até o dia seguinte, com uma mensagem
+   honesta, e quem quiser seguir cadastra a chave.
+
+A camada 3 é a que importa de verdade, e é por isso que esse problema é menos
+assustador do que parece: **mesmo que alguém derrote as camadas 1 e 2, o pior
+caso é a amostra ficar fora do ar algumas horas — nunca uma fatura
+surpresa.** Não é preciso ganhar a guerra contra múltiplas contas; basta pôr
+um teto no estrago.
+
+CPF foi considerado e descartado: trava de verdade, mas é dado sensível que
+atrai obrigação de LGPD desproporcional a três capítulos grátis.
+
+**Painel do dono:** amostras do dia, custo do dia, conversão de amostra para
+assinatura, e um botão de desligar a amostra. Se a conta não fechar, desliga
+num clique, sem precisar fazer deploy.
+
 ---
 
 ## 13. Ilustrações (E1 a E7)
 
 **Modelos:** GPT Image pela API de imagens da OpenAI, Imagen/Gemini pelo
-Google, e **Higgsfield por conector**. Nada de DALL·E — foi descartado
-explicitamente.
+Google, e **Higgsfield**. Nada de DALL·E — foi descartado explicitamente.
+
+Os três com a chave do próprio usuário, como tudo o mais. Higgsfield é
+adaptador igual aos outros (seção 12), não um caso especial.
 
 **Imagem de abertura por capítulo (E1).** O usuário pode subir, de uma vez, uma
 imagem para cada capítulo, antes de gerar. Tela de upload em lote, com as
@@ -575,14 +636,63 @@ Saída em PNG, com e sem fundo, em tamanho de rede social e de loja.
 
 ### 15.1 Os estilos (G1)
 
-Os mesmos 30 do produto de origem, **melhorados**. Eles são bons de nome e de
-intenção (Premium Black & Gold, Editorial Paper, Neon Startup, Navy Corporate,
-Emerald Lux…); o que melhora é a execução, que agora é CSS de verdade.
+**Trinta estilos nossos, criados do zero.** Não se usa nome nem identidade
+visual do produto de referência. O que se aproveita dele é só a observação de
+que trinta é um número bom e de que vale cobrir faixas distintas de gosto —
+luxo, editorial, técnico, vibrante, suave.
 
-Cada estilo é **um arquivo CSS** sobre um layout base comum. Trocar de estilo
-troca o arquivo, não o conteúdo. Um estilo define: fontes, escala tipográfica,
-cores, como abre o capítulo, como é o sumário, cabeçalho, rodapé, caixas de
-destaque e como a imagem se encaixa.
+O pedido do dono foi curto e é o critério: **mais bonitos**.
+
+**O problema prático:** não há designer no projeto. Trinta projetos gráficos
+feitos um a um é trabalho de meses para uma pessoa, e sai desigual — os cinco
+primeiros caprichados e os vinte e cinco últimos repetidos.
+
+**A solução: seis famílias, cinco variações cada.**
+
+Uma família é um desenho de verdade: como o capítulo abre, onde fica o número
+da página, como o sumário se organiza, como a imagem encaixa no texto, como a
+caixa de destaque aparece. Seis famílias para desenhar com calma:
+
+| Família | Caráter |
+|---|---|
+| Luxo escuro | fundo profundo, metal, serifa de alto contraste |
+| Editorial clássico | papel, serifa de leitura, fio e capitular |
+| Técnico sóbrio | sem serifa, grade visível, muito branco |
+| Revista | faixa no topo, rodapé curvo, imagem sangrando |
+| Vibrante | cor cheia, sem serifa pesada, blocos |
+| Suave | pastel, muito ar, entrelinha generosa |
+
+Uma variação troca só **variáveis de CSS**: o par de fontes, a paleta de
+quatro cores e a densidade. Não mexe no desenho.
+
+```css
+:root {
+  --fonte-titulo: "..."; --fonte-corpo: "...";
+  --cor-fundo: …; --cor-texto: …; --cor-destaque: …; --cor-apoio: …;
+  --escala: 1.25;        /* razão da escala tipográfica */
+  --densidade: confortavel;  /* compacta | confortavel | arejada */
+}
+```
+
+Seis desenhos mais trinta conjuntos de variáveis = trinta estilos, com uma
+pessoa só, e sem o vigésimo sair pior que o primeiro. É também o que faz
+"paleta própria" (G2) e "fontes escolhidas" (G3) saírem de graça: o usuário
+que personaliza está criando a trigésima primeira variação.
+
+**O que torna um estilo bonito**, em itens verificáveis, já que "bonito" não
+se cobra de ninguém:
+
+- escala tipográfica com razão fixa, não tamanhos escolhidos a esmo;
+- medida de linha entre 60 e 75 caracteres em todos os quatro formatos;
+- entrelinha casada com o tamanho do corpo;
+- margens generosas, e a de fora maior que a de dentro;
+- abertura de capítulo que ocupa a página com intenção, não um título solto;
+- no máximo duas famílias de fonte por estilo;
+- contraste de texto e fundo aprovado em leitura longa.
+
+**Regra de aceite:** um estilo só entra na lista depois de passar nos quatro
+formatos de página (15.2) com um livro de verdade dentro, não com texto de
+enchimento. Estilo que só funciona no celular não é estilo, é um caso.
 
 Mais: **paleta própria** (G2), **fontes escolhidas** (G3), **cabeçalho e rodapé
 decorativos** (G4) — faixa com o título no topo, rodapé curvo com o número da
@@ -658,8 +768,14 @@ de oferecer para download.
 Uma fonte, seis saídas. Se uma saída precisar de conteúdo próprio, algo está
 errado no modelo de dados.
 
-Audiobook: a voz é por conector de síntese de fala. Deixar a escolha de voz
-por livro, e a mesma voz em todos os capítulos.
+Audiobook: a voz é do **ElevenLabs, com a chave do próprio usuário**. Ele
+escolhe a voz da conta dele, uma por livro, e a mesma vale para todos os
+capítulos. Sem chave de ElevenLabs cadastrada, o botão de audiobook aparece
+desativado explicando o porquê — não some, para a pessoa saber que existe.
+
+Audiobook é o item mais caro de TTS que existe num livro longo. Mostrar a
+estimativa de custo em caracteres antes de gerar, e deixar gerar capítulo
+avulso para a pessoa ouvir antes de mandar o livro inteiro.
 
 ---
 
@@ -784,7 +900,10 @@ consumidor brasileiro e guarda credencial de terceiro: os dois pontos têm
 regra própria.
 
 **Política de Privacidade** — LGPD. Precisa dizer:
-- quem é o controlador, com CNPJ e contato, e quem é o encarregado;
+- quem é o controlador: **Aurora Coach Consulting**, CNPJ no Brasil (número,
+  endereço e e-mail de contato a preencher), e quem é o encarregado de dados;
+- que o telefone da amostra (12.1) é guardado como impressão digital para
+  impedir contas repetidas, por quanto tempo, e que não é usado para contato;
 - que dados são coletados: cadastro, conteúdo dos livros, uploads, chaves de IA;
 - **que a chave de API do usuário é guardada cifrada no servidor, por que
   (o livro é escrito no servidor, seção 7.1), para que é usada e como apagar.**
@@ -871,17 +990,27 @@ verifica a assinatura num modo em que não há nada nos nossos servidores.
 
 ## 22. Ordem de construção
 
-Nada foi cortado da lista. A ordem existe para quem constrói não travar
-tentando fazer tudo ao mesmo tempo, e para ter o que vender antes do fim.
+Nada foi cortado da lista. **Não há prazo e não há time: o dono constrói
+sozinho.** A ordem não é cronograma, é sequência de dependência — o que
+precisa existir antes para o próximo passo não ser retrabalho.
 
-**Fase 1 — o motor.** Conta, chaves de IA cifradas, adaptadores dos três
+Para quem constrói sozinho, a regra de ouro é: só comece a fase seguinte
+quando a anterior estiver no ar e usada por alguém, nem que seja por você.
+
+**Fase 1 — o motor.** Conta, chaves de IA cifradas, adaptadores dos cinco
 provedores com lista de modelos ao vivo, fila de trabalhos, motor de capítulo
-com resumo corrido e ficha de continuidade, briefing com marcador de capítulo,
-conversa livre, biblioteca, retomar, e PDF por Chromium com cinco estilos.
-*No fim da fase 1 existe produto vendável.*
+com resumo corrido e ficha de continuidade (seção 9), o conjunto de prova de
+coerência (9.7), briefing com marcador de capítulo, conversa livre,
+biblioteca, retomar, amostra de três capítulos com marca d'água e trava de
+telefone (12.1), e PDF por Chromium com **uma família de estilo completa**
+nos quatro formatos. *No fim da fase 1 existe produto vendável.*
 
-**Fase 2 — o livro bonito.** Os 30 estilos, ilustrações com ficha visual, as
-três capas, editor estilo Canva, os quatro formatos de página, DOCX e EPUB.
+Uma família bem feita vende mais do que seis pela metade. As outras cinco
+entram na fase 2, uma de cada vez.
+
+**Fase 2 — o livro bonito.** As outras cinco famílias e as trinta variações
+(15.1), ilustrações com ficha visual, as três capas, editor estilo Canva,
+DOCX e EPUB.
 
 **Fase 3 — publicar.** PDF KDP validado, capa completa com lombada, cenas
 mockup, marca d'água, audiobook.
@@ -890,7 +1019,8 @@ mockup, marca d'água, audiobook.
 tradução, coleção, colaboração, API pública, lote, página de vendas.
 
 Landing page e páginas legais ficam prontas **antes da primeira venda**, não
-no fim.
+no fim. Para quem constrói sozinho isso é tentador de empurrar; não empurre.
+São a parte que não dá para consertar depois de alguém reclamar.
 
 ---
 
@@ -907,6 +1037,12 @@ Decisões que não mudam o produto e não precisam voltar para o dono:
 - **Teto de segurança por conta.** O plano é ilimitado para o usuário, mas o
   sistema precisa de um limite de trabalhos simultâneos por conta, senão um
   lote de 500 livros derruba a fila de todo mundo. Enfileirar, não recusar.
+- Os valores da amostra (12.1): quanto é o teto de gasto do dia e qual o
+  modelo barato usado. São números para ajustar com dado real, não decisões
+  de produto. Começar conservador e afrouxar.
+
+Como quem constrói é o próprio dono, estas fronteiras valem menos do que num
+time — mas valem como lembrete do que **não** merece tempo de pensamento.
 
 ## 24. Riscos conhecidos
 
