@@ -7,6 +7,27 @@ Este documento existe para que alguém construa o ArkenBook sem precisar
 perguntar nada a ninguém. Onde uma decisão foi tomada, ela está aqui com o
 motivo. Onde a decisão é de quem constrói, está dito que é.
 
+> **Cinco pendências com o dono do produto.** Um revisor leu este documento
+> como se fosse construí-lo e apontou o que ainda falta. As respostas entram
+> aqui assim que existirem; até lá, quem construir deve tratar estes pontos
+> como não decididos e não presumir a resposta:
+>
+> 1. **Amostra sem chave própria.** Existe um capítulo de teste pago pela
+>    plataforma, antes do usuário cadastrar a chave dele? Muda o funil e
+>    acrescenta um caminho de IA inteiro na fase 1 (seção 12).
+> 2. **Higgsfield e voz do audiobook: chave de quem?** A seção 13 e a 17
+>    dizem "por conector" sem dizer quem paga. Se for a plataforma, bate de
+>    frente com a anti-meta do ilimitado (seção 5).
+> 3. **Prazo, time e orçamento,** e, se a fase 1 não couber, o que cede
+>    primeiro (seção 22). Inclui: existe designer, ou quem constrói também
+>    desenha os 30 estilos, as cenas mockup e os templates de capa?
+> 4. **Empresa aberta?** CNPJ, encarregado de dados e conta em gateway são
+>    pré-requisito da primeira venda e não dependem de código (seção 20.2).
+> 5. **Os 30 estilos:** existe especificação pronta, ou são 30 projetos
+>    gráficos a conceber? E usar os nomes e a identidade dos estilos do
+>    produto de referência é decisão do dono, não de quem constrói
+>    (seção 15.1).
+
 ---
 
 ## 1. O que é e por que existe
@@ -195,13 +216,48 @@ usuário vê quais falharam e manda refazer só esses.
 
 ### 8.3 Guarda das chaves de IA
 
-- Cifradas em repouso com chave que vive no servidor, nunca no banco.
+- Cifradas em repouso com chave mestra que vive fora do banco. Preferência por
+  serviço gerenciado de chaves (KMS do provedor de nuvem ou Vault); se não
+  houver verba para isso no começo, variável de ambiente só no worker, com a
+  troca para KMS marcada como dívida a pagar antes de crescer. A política de
+  privacidade só pode afirmar o que estiver valendo de verdade.
+- O banco e os arquivos ficam numa região declarada na política de
+  privacidade. Escolher antes de subir: migrar região depois é mudança de
+  política publicada, não só de infra.
 - Depois de salvas, **nunca** voltam para o navegador. A tela mostra só os
   quatro últimos caracteres e um botão de trocar.
 - Usadas apenas dentro do worker, no momento da chamada.
 - Botão de apagar a chave, que apaga de verdade.
 - Cada chamada à IA do cliente fica registrada (provedor, modelo, tokens,
   quando) para o usuário ver o que gastou na conta dele.
+
+### 8.4 Armazenamento, versões e retenção
+
+A IA é paga pelo cliente, mas PDFs, EPUBs, ilustrações, mockups, audiobooks,
+todas as versões por capítulo (I3) e os uploads de material (10.3) são custo
+nosso, e o plano é ilimitado. Sem política, um usuário sozinho enche o disco.
+
+A política, que vale desde a fase 1 porque define o modelo de dados de
+`assets` e `versoes`:
+
+- **Texto nunca é apagado.** É o trabalho do usuário e ocupa quase nada.
+- **Arquivo exportado é derivado, não guardado para sempre.** PDF, EPUB e
+  DOCX ficam disponíveis por 30 dias depois de gerados; passado isso, o botão
+  continua lá e regera em segundos a partir do mesmo conteúdo. Isso tira a
+  maior fatia do custo sem o usuário perceber.
+- **Imagens são guardadas.** Custaram dinheiro da chave dele para nascer.
+- **Versões por capítulo:** as 20 últimas, mais qualquer uma que o usuário
+  tenha marcado. As demais somem depois de 90 dias.
+- **Material de origem** (PDF, DOCX, áudio enviados): 50 MB por arquivo,
+  2 GB por conta. Passou, o usuário escolhe o que apagar.
+- **Audiobook** é o item mais pesado: mantido por 30 dias como os outros
+  exportados, e regerado sob demanda.
+- **Conta cancelada:** nada é apagado por 90 dias; o usuário pode entrar,
+  baixar e usar o exportar-projeto (I6). Depois disso, só o texto fica, e os
+  arquivos somem. O prazo tem que bater com o que a política de privacidade
+  prometer.
+
+Tudo isso aparece numa tela de "espaço usado", e não em letra miúda.
 
 ---
 
@@ -281,6 +337,41 @@ Duas chaves no briefing:
   e sai uma lista de fontes no fim do capítulo ou do livro.
 
 Em livro de ficção as duas ficam desligadas.
+
+### 9.7 Como se prova que o motor funciona
+
+Coerência é o produto, então ela precisa de critério de aceite. Sem isso não
+existe "fim da fase 1". Teste automatizado comum não resolve; o desenho é
+este, e é entregável da fase 1:
+
+**Conjunto de prova.** Seis briefings fixos, versionados junto com o código:
+dois de ficção longa (25+ capítulos, com personagens recorrentes), dois de
+não-ficção técnica, um infantil e um a partir de material próprio (10.3).
+Sempre os mesmos, para dar para comparar entre versões.
+
+**Checagem automática,** rodada a cada capítulo gerado:
+
+```
+nomes:      todo nome próprio no capítulo existe na ficha, ou foi
+            adicionado a ela neste capítulo
+termos:     vocabulário da obra grafado como está na ficha
+fatos:      nenhuma afirmação contradiz a lista de fatos
+pendencias: nenhuma pendência atravessa o livro todo sem fechar
+estilo:     pessoa e tempo verbal batem com a decisão registrada
+tamanho:    capítulo dentro de ±30% do alvo
+```
+
+A contradição de fatos é verificada por uma chamada curta de IA que recebe a
+lista de fatos e o capítulo novo e responde só o que conflita.
+
+**Revisão humana por amostra.** Em cada livro do conjunto, três capítulos
+sorteados mais o último são lidos por uma pessoa, que responde: dá para ler
+em seguida ao anterior? Alguém ou algo mudou sem explicação?
+
+**O corte.** A fase 1 só fecha com zero contradições de fato e zero trocas de
+nome nos seis livros, e com a revisão humana aprovando. Nome trocado no meio
+do livro é a anti-meta declarada na seção 5 — é defeito que impede entrega,
+não bug de lista.
 
 ---
 
@@ -594,6 +685,14 @@ continuidade junto para os termos próprios não mudarem na tradução. Nomes
 próprios e vocabulário da obra viram glossário fixo. A tradução é um livro
 novo ligado ao original, não uma sobrescrita.
 
+*Até onde traduz.* Qualquer idioma que o modelo do usuário escreva — a
+limitação não é nossa. Mas os 30 estilos garantem tipografia só para idiomas
+de alfabeto latino na fase 2; para os demais (árabe, hebraico, chinês,
+japonês, coreano, cirílico, grego) entra um conjunto de fontes de reserva e
+o estilo é aplicado no que for possível, com aviso ao usuário. Direita para
+esquerda (árabe, hebraico) muda o layout inteiro do miolo e não entra antes
+de alguém pedir.
+
 **K2 Coleção com identidade igual.** Vários livros compartilham estilo, paleta,
 fontes, modelo de capa e ficha visual. Mudou na coleção, muda em todos. Capa
 com volume e numeração.
@@ -602,15 +701,46 @@ com volume e numeração.
 (14.2), sinopse, sumário, amostra, botão de compra. Endereço próprio do
 ArkenBook ou domínio do usuário.
 
+*O botão aponta para fora, e isso é decisão, não limitação.* A não-meta da
+seção 4 diz que não vendemos os livros dos usuários. Então o botão leva ao
+checkout que o usuário já tem — Amazon, Hotmart, Kiwify, Gumroad, Stripe
+dele. A página é estática e a entrega não passa por nós.
+
+Processar a venda nos transformaria em marketplace: split de pagamento, nota
+fiscal, estorno, obrigação fiscal do autor e suporte ao leitor final dele.
+É outro produto, e um trimestre em vez de uma semana.
+
 **K4 Marca d'água e proteção.** Marca d'água visível com o nome do comprador,
 marca invisível, e senha no PDF. Dizer com honestidade o que isso resolve e o
 que não resolve: PDF com senha atrasa, não impede.
 
+*De onde vem o nome do comprador,* já que não processamos a venda (K3): o
+usuário sobe uma lista de compradores e recebe um PDF marcado por nome, ou
+liga um webhook do checkout dele, e cada compra dispara um PDF marcado. Os
+dois caminhos existem; o segundo é o que serve a quem vende todo dia.
+
 **K5 Trabalhar junto.** Convidar por e-mail, com papel de editor ou leitor.
 Travar o capítulo que alguém está editando. Comentários por capítulo.
 
+*Quem paga quando um convidado gera.* A chave usada é sempre a **do dono do
+livro** — o convidado não precisa ter chave, e não há como ele gastar com uma
+que não cadastrou. Como isso gasta dinheiro de terceiro, três travas: o dono
+liga ou desliga "convidados podem gerar"; cada convidado tem teto de gerações
+por mês, definido pelo dono; e o registro de consumo (8.3) grava quem pediu
+cada chamada, não só qual livro. Os Termos de Uso precisam dizer isso — hoje
+o rascunho da seção 20.2 só fala do custo do titular.
+
 **K6 API.** A mesma API que o webapp e a skill usam, aberta ao assinante com
-chave própria. Criar livro, acompanhar, baixar.
+token próprio. Criar livro, acompanhar, baixar.
+
+*Quem paga.* A chave de IA é a do assinante dono do token. O custo de IA
+continua sendo dele, como em todo o resto.
+
+*Trava contra revenda.* Token de API mais lote (K7) sem cota é convite a
+alguém vender ArkenBook de marca própria por cima da nossa assinatura de
+R$ 29,90. Então: teto de livros por dia por conta pela API, e os Termos
+proibindo expor o serviço a terceiros como produto. O teto é generoso e
+visível, não escondido — quem usa de verdade nunca encosta nele.
 
 **K7 Gerar em lote.** Uma planilha com uma linha por livro (título, briefing,
 estilo, idioma) vira N livros na fila. É o item que mais se beneficia da fila
@@ -684,6 +814,29 @@ falar com ninguém, e o que acontece com os livros depois.
 Todas em português, inglês e espanhol, com a versão em português valendo como
 original. Data da última mudança no rodapé, e aviso quando mudar.
 
+### 20.3 Pagamento, inadimplência e cancelamento
+
+A seção 20.2 manda escrever a política; estas são as regras que ela descreve.
+
+**Meio de pagamento.** Público brasileiro: Pix e boleto convertem, e cartão
+internacional sozinho perde venda. Recomendação: gateway nacional com
+recorrência em Pix e cartão (Mercado Pago, Asaas ou Pagar.me), e cartão
+internacional para quem vier de fora. Quem construir decide qual dos três.
+
+**Não pagou.** Sete dias de tolerância com aviso. Depois, a conta vira
+**somente leitura**: entra, lê, baixa o que tem e usa o exportar-projeto
+(I6); não gera capítulo novo nem exporta formato novo. **Nada é apagado por
+inadimplência.** Pagou, volta tudo na hora.
+
+**Cancelou.** Vale até o fim do período pago, depois cai no mesmo somente
+leitura. A retenção segue a seção 8.4.
+
+**Arrependimento em 7 dias.** É direito do consumidor e não se discute: o
+dinheiro volta. O ponto a resolver é quem gera 30 livros em 6 dias e pede
+reembolso. A trava é a de sempre, a da seção 23: teto de trabalhos
+simultâneos por conta, que já limita quanto dá para extrair numa semana. Não
+inventar regra de reembolso que contrarie o CDC — ela não se sustenta.
+
 ---
 
 ## 21. A skill do Claude Code
@@ -704,10 +857,15 @@ arkenbook lote livros.csv             # K7
 O que o avançado ganha e o webapp não dá: o livro em arquivos no disco, para
 versionar em git; o CSS do estilo para editar na mão; e tudo roda em script.
 
-Um modo local, sem servidor, para quem quer gerar na própria máquina com a
-própria chave, abrindo mão de biblioteca e colaboração. Útil para quem não
-quer a chave guardada em servidor nenhum — e é resposta honesta a quem
-levantar isso.
+**Modo local: fora do escopo, de propósito.** Uma versão sem servidor,
+rodando tudo na máquina do usuário, obrigaria o motor, os 30 estilos e a
+impressão a virarem um pacote distribuível que funciona offline — decisão de
+arquitetura da fase 1, não um extra de fase 4. Ninguém pediu isso, e prometer
+sem construir é pior do que não prometer. A skill fala com a API, e só.
+
+Se um dia houver demanda real de quem não aceita a chave em servidor nenhum,
+volta como projeto próprio, junto com a pergunta que ele traz: como se
+verifica a assinatura num modo em que não há nada nos nossos servidores.
 
 ---
 
