@@ -12,6 +12,7 @@ exceção nem em repr. Só biblioteca padrão.
 import json
 import os
 import urllib.error
+import urllib.parse
 import urllib.request
 
 TEMPO_LIMITE = 300  # segundos; um capítulo longo demora
@@ -61,6 +62,11 @@ class Provedor:
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             raise FalhaDoProvedor(
                 f"{self.nome} devolveu uma resposta que não consegui ler") from None
+        except Exception as erro:
+            # Rede de segurança (ex.: http.client.HTTPException): a mensagem
+            # de uma exceção pode trazer a URL, e a URL do Google traz a chave.
+            raise FalhaDoProvedor(
+                f"{self.nome} falhou ({type(erro).__name__})") from None
 
     def gerar(self, modelo: str, mensagens: list[dict], max_tokens: int) -> str:
         raise NotImplementedError
@@ -120,7 +126,8 @@ class Anthropic(Provedor):
                                                 if "text" in b))
 
     def listar_modelos(self):
-        return self._executar(f"{self._base}/models", None, self._cabecalhos(),
+        return self._executar(f"{self._base}/models?limit=1000", None,
+                              self._cabecalhos(),
                               lambda r: [m["id"] for m in r["data"]])
 
 
@@ -141,13 +148,13 @@ class Google(Provedor):
         }
         if sistema:
             corpo["systemInstruction"] = {"parts": [{"text": sistema}]}
-        url = f"{self._base}/models/{modelo}:generateContent?key={self._chave}"
+        url = f"{self._base}/models/{urllib.parse.quote(modelo, safe='')}:generateContent?key={self._chave}"
         return self._executar(url, corpo, self._cabecalhos(),
                               lambda r: "".join(p["text"] for p in
                                                 r["candidates"][0]["content"]["parts"]))
 
     def listar_modelos(self):
-        url = f"{self._base}/models?key={self._chave}"
+        url = f"{self._base}/models?pageSize=1000&key={self._chave}"
         return self._executar(url, None, self._cabecalhos(),
                               lambda r: [m["name"].removeprefix("models/")
                                          for m in r["models"]])
@@ -161,7 +168,7 @@ def criar(nome: str) -> Provedor:
     if nome not in _PROVEDORES:
         raise ValueError(f"provedor desconhecido: {nome} (use {', '.join(_PROVEDORES)})")
     classe = _PROVEDORES[nome]
-    chave = os.environ.get(classe.variavel_da_chave)
+    chave = (os.environ.get(classe.variavel_da_chave) or "").strip()
     if not chave:
         raise ChaveAusente(f"defina a variável de ambiente {classe.variavel_da_chave}")
     return classe(chave)
