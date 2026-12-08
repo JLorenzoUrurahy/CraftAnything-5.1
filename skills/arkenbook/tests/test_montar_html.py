@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from livro import Capitulo, Livro
-from montar_html import FORMATOS, montar
+from montar_html import FORMATOS, corpo_mm, montar
 
 ESTILOS = Path(__file__).parent.parent / "estilos"   # a pasta de estilos da skill
 
@@ -118,3 +118,23 @@ def test_cada_variacao_tem_as_oito_variaveis_e_duas_familias_no_maximo(nome):
     assert set(v) == {"--fonte-titulo", "--fonte-corpo", "--cor-fundo", "--cor-texto",
                       "--cor-destaque", "--cor-apoio", "--escala", "--densidade"}
     assert "url(" not in v["--fonte-titulo"] + v["--fonte-corpo"]
+
+
+@pytest.mark.parametrize("formato", sorted(FORMATOS))
+def test_rodape_com_numero_de_pagina_em_todos_os_formatos(formato):
+    assert "content: counter(page)" in montar(_livro(formato), "editorial-classico", "pergaminho", ESTILOS)
+
+
+def test_corpo_de_todo_formato_fica_entre_10pt_e_16pt():
+    import json
+    dados = json.loads((ESTILOS / "editorial-classico" / "variacoes.json").read_text(encoding="utf-8"))
+    for formato in FORMATOS:
+        for nome, v in dados.items():
+            pt = corpo_mm(formato, float(v["--densidade"])) * 72 / 25.4
+            assert 10 <= pt <= 16.01, f"{formato}/{nome}: corpo de {pt:.2f}pt"
+
+
+def test_corpo_emitido_no_css_e_o_calculado():
+    html = montar(_livro("celular"), "editorial-classico", "pergaminho", ESTILOS)
+    esperado = f"{corpo_mm('celular', 66):.2f}".rstrip("0").rstrip(".")
+    assert f"--corpo: {esperado}mm" in html

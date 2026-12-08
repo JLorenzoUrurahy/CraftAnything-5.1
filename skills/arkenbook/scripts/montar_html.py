@@ -26,6 +26,11 @@ MARGEM_SUPERIOR, MARGEM_INFERIOR = 0.10, 0.11
 # Largura média de um caractere de texto corrido, em em, nas fontes serifadas da pilha.
 LARGURA_MEDIA_CARACTERE = 0.48
 
+# Piso do corpo, em mm (10pt). A medida de 60 a 75 caracteres (15.1) vale para a4, a5 e 6x9. No celular
+# (90mm de largura) ela exigiria um corpo de cerca de 6pt, ilegível; ali a leitura vence, o corpo é
+# sustentado no piso e a linha fica mais curta (cerca de 45 a 55 caracteres).
+CORPO_MINIMO_MM = 10 * 25.4 / 72
+
 ROTULOS = {"pt": ("Sumário", "Capítulo"), "en": ("Contents", "Chapter"), "es": ("Índice", "Capítulo")}
 
 
@@ -51,14 +56,20 @@ def _carregar_variacao(pasta: Path, variacao: str) -> dict[str, str]:
     return {nome: str(valores[nome]) for nome in VARIAVEIS}
 
 
+def corpo_mm(formato: str, densidade: float) -> float:
+    """Corpo do texto em mm: guiado pela medida, mas nunca abaixo do piso de 10pt."""
+    w = _mm(FORMATOS[formato][0])
+    util = w * (1 - MARGEM_INTERNA - MARGEM_EXTERNA)
+    return max(util / (densidade * LARGURA_MEDIA_CARACTERE), CORPO_MINIMO_MM)
+
+
 def _css_formato(formato: str, valores: dict[str, str]) -> str:
     """Bloco com tudo que depende do formato: size, margens, corpo e escala, calculados aqui
     para não depender de calc() na hora de imprimir."""
     largura, altura = FORMATOS[formato]
     w, h = _mm(largura), _mm(altura)
     interna, externa = w * MARGEM_INTERNA, w * MARGEM_EXTERNA
-    util = w - interna - externa
-    corpo = util / (float(valores["--densidade"]) * LARGURA_MEDIA_CARACTERE)
+    corpo = corpo_mm(formato, float(valores["--densidade"]))
     escala = float(valores["--escala"])
     tamanhos = "".join(f"  --t{n}: {_num(escala ** n)}em;\n" for n in range(1, 5))
     return (

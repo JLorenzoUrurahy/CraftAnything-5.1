@@ -5,11 +5,14 @@
 @page {
   size: 148mm 210mm;
   margin: 21mm 22.2mm 23mm 16.3mm;
+  /* Melhoria progressiva: o Chromium NÃO renderiza string-set/string() hoje, então o título
+     corrente não chega ao PDF. A regra fica para motores que a suportam. */
   @top-center {
     content: string(titulo-corrente);
     font-size: 0.75em;
     letter-spacing: 0.08em;
   }
+  /* Verificado no Chromium: o número da página é renderizado. */
   @bottom-center {
     content: counter(page);
     font-size: 0.8em;
