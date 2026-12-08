@@ -1,0 +1,39 @@
+/* base.css: geometria da página, nada decorativo.
+   Os valores de @page abaixo são o padrão (A5). O motor (montar_html.py) acrescenta depois deste
+   arquivo o bloco "formato", com size e margens do formato escolhido, que vence pela cascata. */
+
+@page {
+  size: 148mm 210mm;
+  margin: 21mm 22.2mm 23mm 16.3mm;
+  @top-center {
+    content: string(titulo-corrente);
+    font-size: 0.75em;
+    letter-spacing: 0.08em;
+  }
+  @bottom-center {
+    content: counter(page);
+    font-size: 0.8em;
+  }
+}
+
+/* Medianiz: a margem INTERNA é a da lombada. Página par (esquerda) tem a lombada à direita;
+   página ímpar (direita) tem a lombada à esquerda. A externa é maior que a interna. */
+@page :left  { margin-left: 22.2mm; margin-right: 16.3mm; }
+@page :right { margin-left: 16.3mm; margin-right: 22.2mm; }
+
+/* Capa e sumário não levam cabeçalho nem número de página. */
+@page capa    { @top-center { content: none; } @bottom-center { content: none; } }
+@page sumario { @top-center { content: none; } }
+
+.capa    { page: capa; break-after: page; }
+.sumario { page: sumario; break-after: page; }
+
+.capitulo { break-before: recto; }
+.capitulo h1 { string-set: titulo-corrente content(); }
+
+p, li, blockquote {
+  orphans: 3;
+  widows: 3;
+  hyphens: auto;
+}
+h1, h2 { break-after: avoid; hyphens: manual; }
