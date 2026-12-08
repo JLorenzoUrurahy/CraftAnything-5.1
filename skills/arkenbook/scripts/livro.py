@@ -49,15 +49,16 @@ def caminho_capitulo(capitulo: Capitulo, pasta: Path) -> Path:
 def salvar(livro: Livro, pasta: Path) -> None:
     pasta = Path(pasta)
     (pasta / "capitulos").mkdir(parents=True, exist_ok=True)
+    for capitulo in livro.capitulos:
+        if not capitulo.texto:
+            continue
+        caminho_capitulo(capitulo, pasta).write_text(capitulo.texto, encoding="utf-8")
+    # o json por último: um capítulo marcado pronto nunca fica sem o seu texto em disco
     dados = asdict(livro)
     for capitulo in dados["capitulos"]:
         del capitulo["texto"]
     (pasta / "livro.json").write_text(
         json.dumps(dados, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    for capitulo in livro.capitulos:
-        if not capitulo.texto:
-            continue
-        caminho_capitulo(capitulo, pasta).write_text(capitulo.texto, encoding="utf-8")
 
 
 def carregar(pasta: Path) -> Livro:

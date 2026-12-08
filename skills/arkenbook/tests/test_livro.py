@@ -31,3 +31,20 @@ def test_salvar_nao_grava_arquivo_para_capitulo_sem_texto(tmp_path):
     salvar(livro, tmp_path)
     assert sorted(q.name for q in (tmp_path / "capitulos").glob("*.md")) == ["01-um.md"]
     assert carregar(tmp_path).capitulos[1].texto == ""
+
+
+def test_salvar_grava_os_md_antes_do_json(tmp_path, monkeypatch):
+    import livro as modulo
+    livro = Livro("T", "A", "pt", "editorial-classico", "6x9", "b", [
+        Capitulo(1, "Um", "p", "pronto", "texto pago")])
+
+    def quebra(*args, **kwargs):
+        raise OSError("caiu antes de gravar o json")
+
+    monkeypatch.setattr(modulo.json, "dumps", quebra)
+    try:
+        salvar(livro, tmp_path)
+    except OSError:
+        pass
+    assert (tmp_path / "capitulos" / "01-um.md").read_text(encoding="utf-8") == "texto pago"
+    assert not (tmp_path / "livro.json").exists()

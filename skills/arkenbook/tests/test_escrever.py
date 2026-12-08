@@ -199,3 +199,40 @@ def test_capitulo_pronto_vai_a_disco_antes_do_resumo(tmp_path):
         escrever_livro(tmp_path, CaiNoResumo(), "m")
     primeiro = carregar(tmp_path).capitulos[0]
     assert primeiro.estado == "pronto" and primeiro.texto == "texto do capitulo 1"
+
+
+class ProvedorGravador(ProvedorBom):
+    """Guarda as mensagens recebidas em cada um dos três tipos de chamada."""
+
+    def __init__(self):
+        self.recebidas = {"capitulo": [], "resumo": [], "ficha": []}
+
+    def gerar(self, modelo, mensagens, max_tokens):
+        self.recebidas[_tipo(mensagens)].append(mensagens)
+        return super().gerar(modelo, mensagens, max_tokens)
+
+
+def test_retomada_entrega_ao_modelo_o_resumo_e_a_ficha_que_estavam_em_disco(tmp_path):
+    from continuidade import Ficha, salvar_continuidade
+    salvar_continuidade(tmp_path, Ficha(personagens={"Zeferino": "o faroleiro cego"}),
+                        "RESUMO-SEMENTE-QUE-SO-EXISTE-EM-DISCO")
+    gravador = ProvedorGravador()
+    escrever_livro(tmp_path, gravador, "m")
+    junto = "\n".join(m["texto"] for m in gravador.recebidas["capitulo"][0])
+    assert "RESUMO-SEMENTE-QUE-SO-EXISTE-EM-DISCO" in junto
+    assert "Zeferino" in junto and "o faroleiro cego" in junto
+
+
+def test_escrevendo_chega_ao_disco_antes_da_chamada_do_capitulo(tmp_path):
+    vistos = []
+
+    class ConfereEstado(ProvedorBom):
+        def gerar(self, modelo, mensagens, max_tokens):
+            if _tipo(mensagens) == "capitulo":
+                numero = _numero(mensagens)
+                dados = json.loads((tmp_path / "livro.json").read_text(encoding="utf-8"))
+                vistos.append((numero, dados["capitulos"][numero - 1]["estado"]))
+            return super().gerar(modelo, mensagens, max_tokens)
+
+    escrever_livro(tmp_path, ConfereEstado(), "m")
+    assert vistos == [(1, "escrevendo"), (2, "escrevendo"), (3, "escrevendo"), (4, "escrevendo")]
