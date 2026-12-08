@@ -20,16 +20,24 @@ FORMATOS: dict[str, tuple[str, str]] = {
 VARIAVEIS = ["--fonte-titulo", "--fonte-corpo", "--cor-fundo", "--cor-texto",
              "--cor-destaque", "--cor-apoio", "--escala", "--densidade"]
 
-# Margens como fração da página: a interna (lombada) é menor que a externa.
-MARGEM_INTERNA, MARGEM_EXTERNA = 0.11, 0.15
-MARGEM_SUPERIOR, MARGEM_INFERIOR = 0.10, 0.11
-# Largura média de um caractere de texto corrido, em em, nas fontes serifadas da pilha.
-LARGURA_MEDIA_CARACTERE = 0.48
+# Corpo do texto por formato, em pt (projeto, 15.2): grande no celular, médio nos demais.
+CORPO_PT = {"celular": 12.0, "a4": 11.0, "a5": 10.5, "6x9": 11.0}
+# Ajuste fino sobre o corpo-base.
+NIVEIS = {"pequeno": 0.92, "medio": 1.0, "grande": 1.12}
 
-# Piso do corpo, em mm (10pt). A medida de 60 a 75 caracteres (15.1) vale para a4, a5 e 6x9. No celular
-# (90mm de largura) ela exigiria um corpo de cerca de 6pt, ilegível; ali a leitura vence, o corpo é
-# sustentado no piso e a linha fica mais curta (cerca de 45 a 55 caracteres).
-CORPO_MINIMO_MM = 10 * 25.4 / 72
+# Largura da coluna de texto, em mm, por formato. É AQUI que se alcança a medida de 60 a 75 caracteres
+# (15.1): coluna = caracteres desejados x 0,48 em x corpo. O que sobra da página vira margem lateral,
+# repartida 40% interna (lombada) e 60% externa, de modo que a externa é sempre maior que a interna.
+#   a4: 125mm / (0,48 x 11pt) ~ 67 caracteres; a5: 117mm / (0,48 x 10,5pt) ~ 66; 6x9: 123mm ~ 66.
+# Exceção deliberada, o celular: com corpo grande de 12pt, uma página de 90mm não comporta 45 a 55
+# caracteres (precisaria de 91mm a 112mm de coluna). A leitura no celular vale mais que a medida;
+# a coluna ocupa o máximo que as margens deixam e a linha fica curta (cerca de 37 caracteres).
+COLUNA_MM = {"celular": 75.0, "a4": 125.0, "a5": 117.0, "6x9": 123.0}
+PARTE_INTERNA = 0.4
+MARGEM_SUPERIOR, MARGEM_INFERIOR = 0.10, 0.11
+# ESTIMATIVA: largura média de um caractere de texto corrido, em em, nas fontes serifadas da pilha.
+# A medição real (renderizar e contar) cabe a uma tarefa posterior.
+LARGURA_MEDIA_CARACTERE = 0.48
 
 ROTULOS = {"pt": ("Sumário", "Capítulo"), "en": ("Contents", "Chapter"), "es": ("Índice", "Capítulo")}
 
@@ -56,24 +64,24 @@ def _carregar_variacao(pasta: Path, variacao: str) -> dict[str, str]:
     return {nome: str(valores[nome]) for nome in VARIAVEIS}
 
 
-def corpo_mm(formato: str, densidade: float) -> float:
-    """Corpo do texto em mm: guiado pela medida, mas nunca abaixo do piso de 10pt."""
-    w = _mm(FORMATOS[formato][0])
-    util = w * (1 - MARGEM_INTERNA - MARGEM_EXTERNA)
-    return max(util / (densidade * LARGURA_MEDIA_CARACTERE), CORPO_MINIMO_MM)
+def corpo_pt(formato: str, nivel: str = "medio") -> float:
+    """Corpo do texto em pt: o da tabela do formato vezes o nível de ajuste fino."""
+    if nivel not in NIVEIS:
+        raise ValueError(f"Nível '{nivel}' não existe. Válidos: {', '.join(NIVEIS)}.")
+    return CORPO_PT[formato] * NIVEIS[nivel]
 
 
-def _css_formato(formato: str, valores: dict[str, str]) -> str:
+def _css_formato(formato: str, valores: dict[str, str], nivel: str) -> str:
     """Bloco com tudo que depende do formato: size, margens, corpo e escala, calculados aqui
-    para não depender de calc() na hora de imprimir."""
+    porque o Chromium não resolve custom properties dentro de @page."""
     largura, altura = FORMATOS[formato]
     w, h = _mm(largura), _mm(altura)
-    interna, externa = w * MARGEM_INTERNA, w * MARGEM_EXTERNA
-    corpo = corpo_mm(formato, float(valores["--densidade"]))
+    sobra = w - COLUNA_MM[formato]
+    interna, externa = sobra * PARTE_INTERNA, sobra * (1 - PARTE_INTERNA)
     escala = float(valores["--escala"])
     tamanhos = "".join(f"  --t{n}: {_num(escala ** n)}em;\n" for n in range(1, 5))
     return (
-        f":root {{\n  --corpo: {_num(corpo)}mm;\n{tamanhos}}}\n"
+        f":root {{\n  --corpo: {_num(corpo_pt(formato, nivel))}pt;\n{tamanhos}}}\n"
         f"@page {{ size: {largura} {altura}; "
         f"margin-top: {_num(h * MARGEM_SUPERIOR)}mm; margin-bottom: {_num(h * MARGEM_INFERIOR)}mm; }}\n"
         f"@page :left {{ margin-left: {_num(externa)}mm; margin-right: {_num(interna)}mm; }}\n"
@@ -100,7 +108,7 @@ def _markdown(texto: str) -> str:
     return "\n".join(saida)
 
 
-def montar(livro: Livro, estilo: str, variacao: str, pasta_estilos: Path) -> str:
+def montar(livro: Livro, estilo: str, variacao: str, pasta_estilos: Path, nivel: str = "medio") -> str:
     if livro.formato not in FORMATOS:
         raise ValueError(f"Formato '{livro.formato}' não existe. Válidos: {', '.join(FORMATOS)}.")
     if not re.fullmatch(r"[a-z0-9-]+", estilo) or not (pasta_estilos / estilo).is_dir():
@@ -112,7 +120,7 @@ def montar(livro: Livro, estilo: str, variacao: str, pasta_estilos: Path) -> str
     css = "\n".join([
         (pasta_estilos / "base.css").read_text(encoding="utf-8"),
         f":root {{\n{variaveis}}}\n",
-        _css_formato(livro.formato, valores),
+        _css_formato(livro.formato, valores, nivel),
         (pasta / "familia.css").read_text(encoding="utf-8"),
     ])
 

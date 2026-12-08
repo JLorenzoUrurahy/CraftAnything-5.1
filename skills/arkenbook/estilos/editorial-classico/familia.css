@@ -1,13 +1,14 @@
 /* editorial-classico: o desenho. Lê só variáveis; as cores e fontes vêm de variacoes.json
    e o bloco "formato" do motor entrega --corpo, --t1..--t4 e as margens.
+   --densidade é a medida-alvo nominal da variação; quem a garante é COLUNA_MM.
 
    Critérios do projeto (15.1), onde cada um é cumprido:
    - escala tipográfica de razão fixa: --t1..--t4 são --escala elevada a 1..4 (calculado pelo motor),
      e todo tamanho de título abaixo é um deles; nenhum tamanho de título é escolhido à mão.
-   - medida de 60 a 75 caracteres: o motor calcula --corpo = largura útil / (--densidade x 0,48),
-     onde 0,48 em é a largura média de um caractere de texto corrido nas fontes serifadas da pilha.
-     Assim a linha tem cerca de --densidade (62 a 68) caracteres nos formatos a4, a5 e 6x9 (no celular o corpo é sustentado em 10pt e a linha encurta, ver montar_html.py): a largura útil
-     é 74% da largura da página (margens de 11% e 15%) e o corpo se ajusta a ela.
+   - medida de 60 a 75 caracteres: vem da LARGURA DA COLUNA de texto por formato (COLUNA_MM em
+     montar_html.py), com o corpo fixo por formato (12pt celular, 11pt a4, 10,5pt a5, 11pt 6x9) e
+     0,48 em de largura média por caractere (estimativa). a4, a5 e 6x9 ficam em cerca de 66 a 67
+     caracteres. Exceção: no celular a leitura vence e a linha fica curta (cerca de 37).
    - entrelinha atada ao corpo: line-height sem unidade (1.5), sempre relativa ao corpo.
    - margens generosas, externa (15%) maior que a interna (11%): bloco "formato" + @page da base.
    - abertura de capítulo que preenche a página: cabeçalho com respiro de 13em, número em

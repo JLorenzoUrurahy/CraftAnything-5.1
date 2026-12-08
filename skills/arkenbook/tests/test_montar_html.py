@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from livro import Capitulo, Livro
-from montar_html import FORMATOS, corpo_mm, montar
+from montar_html import CORPO_PT, FORMATOS, LARGURA_MEDIA_CARACTERE, NIVEIS, corpo_pt, montar
 
 ESTILOS = Path(__file__).parent.parent / "estilos"   # a pasta de estilos da skill
 
@@ -125,16 +125,46 @@ def test_rodape_com_numero_de_pagina_em_todos_os_formatos(formato):
     assert "content: counter(page)" in montar(_livro(formato), "editorial-classico", "pergaminho", ESTILOS)
 
 
-def test_corpo_de_todo_formato_fica_entre_10pt_e_16pt():
-    import json
-    dados = json.loads((ESTILOS / "editorial-classico" / "variacoes.json").read_text(encoding="utf-8"))
-    for formato in FORMATOS:
-        for nome, v in dados.items():
-            pt = corpo_mm(formato, float(v["--densidade"])) * 72 / 25.4
-            assert 10 <= pt <= 16.01, f"{formato}/{nome}: corpo de {pt:.2f}pt"
+def test_corpo_de_cada_formato_e_o_da_tabela_do_projeto():
+    esperado = {"celular": 12.0, "a4": 11.0, "a5": 10.5, "6x9": 11.0}
+    assert CORPO_PT == esperado
+    for formato, pt in esperado.items():
+        assert corpo_pt(formato) == pt
+        assert f"--corpo: {pt:g}pt" in montar(_livro(formato), "editorial-classico", "pergaminho", ESTILOS)
+
+
+def test_niveis_de_ajuste_fino_multiplicam_o_corpo_base():
+    assert NIVEIS == {"pequeno": 0.92, "medio": 1.0, "grande": 1.12}
+    assert corpo_pt("a4", "grande") == pytest.approx(11 * 1.12)
+    assert "--corpo: 10.12pt" in montar(_livro("a4"), "editorial-classico", "pergaminho", ESTILOS, "pequeno")
+    with pytest.raises(ValueError, match="enorme.*pequeno"):
+        corpo_pt("a4", "enorme")
+
+
+def _medida_estimada(formato):
+    """Caracteres por linha, lidos do CSS que o montar emitiu. 0,48 em por caractere é ESTIMATIVA;
+    a medição real (renderizar e contar) pertence a uma tarefa posterior."""
+    html = montar(_livro(formato), "editorial-classico", "pergaminho", ESTILOS)
+    largura = float(FORMATOS[formato][0].removesuffix("mm"))
+    # a última regra vence pela cascata: é a do bloco de formato, não o padrão A5 da base.css
+    direita = re.findall(r"@page :right \{ margin-left: ([\d.]+)mm; margin-right: ([\d.]+)mm", html)[-1]
+    interna, externa = float(direita[0]), float(direita[1])
+    assert externa > interna
+    coluna = largura - interna - externa
+    corpo_mm = float(re.search(r"--corpo: ([\d.]+)pt", html)[1]) * 25.4 / 72
+    return coluna / (corpo_mm * LARGURA_MEDIA_CARACTERE)
+
+
+@pytest.mark.parametrize("formato", ["a4", "a5", "6x9"])
+def test_medida_de_60_a_75_caracteres_nos_formatos_de_papel(formato):
+    assert 60 <= _medida_estimada(formato) <= 75
+
+
+def test_medida_do_celular_e_curta_de_proposito():
+    # 15.2 manda corpo grande no celular; 45 a 55 caracteres de 12pt não cabem em 90mm (ver COLUNA_MM).
+    assert _medida_estimada("celular") < 60
 
 
 def test_corpo_emitido_no_css_e_o_calculado():
     html = montar(_livro("celular"), "editorial-classico", "pergaminho", ESTILOS)
-    esperado = f"{corpo_mm('celular', 66):.2f}".rstrip("0").rstrip(".")
-    assert f"--corpo: {esperado}mm" in html
+    assert "--corpo: 12pt" in html

@@ -4,7 +4,7 @@
 
 @page {
   size: 148mm 210mm;
-  margin: 21mm 22.2mm 23mm 16.3mm;
+  margin: 21mm 18.6mm 23mm 12.4mm;
   /* Melhoria progressiva: o Chromium NÃO renderiza string-set/string() hoje, então o título
      corrente não chega ao PDF. A regra fica para motores que a suportam. */
   @top-center {
@@ -21,8 +21,8 @@
 
 /* Medianiz: a margem INTERNA é a da lombada. Página par (esquerda) tem a lombada à direita;
    página ímpar (direita) tem a lombada à esquerda. A externa é maior que a interna. */
-@page :left  { margin-left: 22.2mm; margin-right: 16.3mm; }
-@page :right { margin-left: 16.3mm; margin-right: 22.2mm; }
+@page :left  { margin-left: 18.6mm; margin-right: 12.4mm; }
+@page :right { margin-left: 12.4mm; margin-right: 18.6mm; }
 
 /* Capa e sumário não levam cabeçalho nem número de página. */
 @page capa    { @top-center { content: none; } @bottom-center { content: none; } }
