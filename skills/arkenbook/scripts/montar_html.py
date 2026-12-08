@@ -34,6 +34,9 @@ NIVEIS = {"pequeno": 0.92, "medio": 1.0, "grande": 1.12}
 # a coluna ocupa o máximo que as margens deixam e a linha fica curta (cerca de 37 caracteres).
 COLUNA_MM = {"celular": 75.0, "a4": 125.0, "a5": 117.0, "6x9": 123.0}
 PARTE_INTERNA = 0.4
+# Piso das margens, (interna, externa) em mm. A KDP exige no mínimo 9,5mm de margem externa em 6x9 e
+# mais na lombada conforme as páginas; o piso vale para todo formato.
+PISO_MARGEM_MM = {"celular": (5.0, 6.0), "a4": (20.0, 25.0), "a5": (12.0, 15.0), "6x9": (12.0, 15.0)}
 # --densidade governa a ENTRELINHA (15.1: entrelinha atada ao corpo). A medida é da COLUNA_MM.
 DENSIDADES = {"compacta": 1.35, "confortavel": 1.5, "arejada": 1.7}
 MARGEM_SUPERIOR, MARGEM_INFERIOR = 0.10, 0.11
@@ -98,13 +101,22 @@ def corpo_pt(formato: str, nivel: str = "medio") -> float:
     return CORPO_PT[formato] * NIVEIS[nivel]
 
 
-def coluna_mm(formato: str, nivel: str = "medio") -> float:
-    """Largura da coluna em mm. Nos formatos de papel acompanha o nível (o corpo cresce, a coluna
-    cresce junto, e a medida em caracteres se mantém). No celular fica fixa: a página de 90mm não
-    tem folga para crescer, então lá a medida varia um pouco com o nível (ainda dentro de 30 a 48)."""
-    if formato == "celular":
-        return COLUNA_MM[formato]
-    return COLUNA_MM[formato] * NIVEIS[nivel]
+def geometria_mm(formato: str, nivel: str = "medio") -> tuple[float, float, float]:
+    """(coluna, margem interna, margem externa) em mm.
+
+    A coluna nos formatos de papel acompanha o nível (o corpo cresce, a coluna cresce junto). No celular
+    fica fixa: a página de 90mm não tem folga para crescer, então lá a medida varia um pouco com o nível.
+    O PISO DAS MARGENS MANDA: a coluna é limitada a (página - piso interno - piso externo), e é a
+    coluna que cede, nunca a margem. Consequência aceita e documentada: em "grande" nos formatos de papel
+    a medida pode sair da faixa de 60 a 75 caracteres. Um livro que não pode ser impresso (margem abaixo
+    do mínimo da gráfica/KDP) é pior que uma linha de 59 caracteres."""
+    largura = _mm(FORMATOS[formato][0])
+    piso_int, piso_ext = PISO_MARGEM_MM[formato]
+    coluna = COLUNA_MM[formato] if formato == "celular" else COLUNA_MM[formato] * NIVEIS[nivel]
+    coluna = min(coluna, largura - piso_int - piso_ext)
+    sobra = largura - coluna
+    interna = max(piso_int, sobra * PARTE_INTERNA)
+    return coluna, interna, sobra - interna
 
 
 def _css_formato(formato: str, valores: dict[str, str], nivel: str) -> str:
@@ -112,8 +124,7 @@ def _css_formato(formato: str, valores: dict[str, str], nivel: str) -> str:
     porque o Chromium não resolve custom properties dentro de @page."""
     largura, altura = FORMATOS[formato]
     w, h = _mm(largura), _mm(altura)
-    sobra = w - coluna_mm(formato, nivel)
-    interna, externa = sobra * PARTE_INTERNA, sobra * (1 - PARTE_INTERNA)
+    _, interna, externa = geometria_mm(formato, nivel)
     escala = float(valores["--escala"])
     tamanhos = "".join(f"  --t{n}: {_num(escala ** n)}em;\n" for n in range(0, 5))
     # --t0 = escala^-1, o passo abaixo do corpo: rótulos e caixas de margem (@page não lê custom

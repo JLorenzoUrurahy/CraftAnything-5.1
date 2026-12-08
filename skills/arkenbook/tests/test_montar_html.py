@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from livro import Capitulo, Livro
-from montar_html import CORPO_PT, FORMATOS, LARGURA_MEDIA_CARACTERE, DENSIDADES, NIVEIS, corpo_pt, montar
+from montar_html import CORPO_PT, FORMATOS, LARGURA_MEDIA_CARACTERE, DENSIDADES, NIVEIS, PISO_MARGEM_MM, corpo_pt, geometria_mm, montar
 
 ESTILOS = Path(__file__).parent.parent / "estilos"   # a pasta de estilos da skill
 
@@ -157,10 +157,16 @@ def _medida_estimada(formato, nivel="medio"):
     return coluna / (corpo_mm * LARGURA_MEDIA_CARACTERE)
 
 
-@pytest.mark.parametrize("nivel", ["pequeno", "medio", "grande"])
 @pytest.mark.parametrize("formato", ["a4", "a5", "6x9"])
-def test_medida_de_60_a_75_caracteres_nos_formatos_de_papel(formato, nivel):
-    assert 60 <= _medida_estimada(formato, nivel) <= 75
+def test_medida_de_60_a_75_caracteres_nos_formatos_de_papel(formato):
+    assert 60 <= _medida_estimada(formato, "medio") <= 75
+
+
+@pytest.mark.parametrize("nivel", ["pequeno", "grande"])
+@pytest.mark.parametrize("formato", ["a4", "a5", "6x9"])
+def test_medida_nos_niveis_extremos_aceita_faixa_alargada_por_causa_do_piso(formato, nivel):
+    # Faixa alargada (55 a 80): o piso das margens limita a coluna, e a coluna cede (ver geometria_mm).
+    assert 55 <= _medida_estimada(formato, nivel) <= 80
 
 
 @pytest.mark.parametrize("nivel", ["pequeno", "medio", "grande"])
@@ -267,3 +273,16 @@ def test_base_css_nao_declara_geometria_e_capitulo_quebra_pagina_e_recto():
     base = (ESTILOS / "base.css").read_text(encoding="utf-8")
     assert not re.search(r"\bsize\s*:|\bmargin\s*:|margin-(left|right|top|bottom)\s*:", base)
     assert "break-before: page; break-before: recto;" in base
+
+
+@pytest.mark.parametrize("nivel", ["pequeno", "medio", "grande"])
+@pytest.mark.parametrize("formato", sorted(FORMATOS))
+def test_margens_respeitam_o_piso_e_a_externa_e_maior_que_a_interna(formato, nivel):
+    coluna, interna, externa = geometria_mm(formato, nivel)
+    piso_int, piso_ext = PISO_MARGEM_MM[formato]
+    assert interna >= piso_int - 1e-9 and externa >= piso_ext - 1e-9 and externa > interna
+    assert coluna + interna + externa == pytest.approx(float(FORMATOS[formato][0].removesuffix("mm")))
+    # e é o que sai no CSS
+    html = montar(_livro(formato), "editorial-classico", "pergaminho", ESTILOS, nivel)
+    direita = re.findall(r"@page :right \{ margin-left: ([\d.]+)mm; margin-right: ([\d.]+)mm", html)[-1]
+    assert float(direita[0]) >= piso_int - 0.01 and float(direita[1]) >= piso_ext - 0.01
