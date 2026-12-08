@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from livro import Capitulo, Livro
-from montar_html import CORPO_PT, FORMATOS, LARGURA_MEDIA_CARACTERE, NIVEIS, corpo_pt, montar
+from montar_html import CORPO_PT, FORMATOS, LARGURA_MEDIA_CARACTERE, DENSIDADES, NIVEIS, corpo_pt, montar
 
 ESTILOS = Path(__file__).parent.parent / "estilos"   # a pasta de estilos da skill
 
@@ -160,11 +160,33 @@ def test_medida_de_60_a_75_caracteres_nos_formatos_de_papel(formato):
     assert 60 <= _medida_estimada(formato) <= 75
 
 
-def test_medida_do_celular_e_curta_de_proposito():
-    # 15.2 manda corpo grande no celular; 45 a 55 caracteres de 12pt não cabem em 90mm (ver COLUNA_MM).
-    assert _medida_estimada("celular") < 60
+def test_medida_do_celular_fica_na_faixa_de_leitura_no_telefone():
+    # 15.2 manda corpo grande no celular; no telefone a leitura vive de 30 a 48 caracteres por linha.
+    assert 30 <= _medida_estimada("celular") <= 48
 
 
 def test_corpo_emitido_no_css_e_o_calculado():
     html = montar(_livro("celular"), "editorial-classico", "pergaminho", ESTILOS)
     assert "--corpo: 12pt" in html
+
+
+def test_densidade_vira_entrelinha_para_cada_variacao():
+    import json
+    assert DENSIDADES == {"compacta": 1.35, "confortavel": 1.5, "arejada": 1.7}
+    dados = json.loads((ESTILOS / "editorial-classico" / "variacoes.json").read_text(encoding="utf-8"))
+    for nome, v in dados.items():
+        assert v["--densidade"] in {"compacta", "confortavel", "arejada"}, nome
+        html = montar(_livro(), "editorial-classico", nome, ESTILOS)
+        assert f"--densidade: {v['--densidade']};" in html
+        assert f"--entrelinha: {DENSIDADES[v['--densidade']]};" in html
+
+
+def test_densidade_invalida_diz_a_variacao_e_lista_as_palavras(tmp_path):
+    import json, shutil
+    shutil.copytree(ESTILOS, tmp_path / "estilos")
+    arq = tmp_path / "estilos" / "editorial-classico" / "variacoes.json"
+    dados = json.loads(arq.read_text(encoding="utf-8"))
+    dados["marfim"]["--densidade"] = "66"
+    arq.write_text(json.dumps(dados), encoding="utf-8")
+    with pytest.raises(ValueError, match="marfim.*compacta.*confortavel.*arejada"):
+        montar(_livro(), "editorial-classico", "marfim", tmp_path / "estilos")

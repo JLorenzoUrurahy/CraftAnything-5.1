@@ -34,6 +34,8 @@ NIVEIS = {"pequeno": 0.92, "medio": 1.0, "grande": 1.12}
 # a coluna ocupa o máximo que as margens deixam e a linha fica curta (cerca de 37 caracteres).
 COLUNA_MM = {"celular": 75.0, "a4": 125.0, "a5": 117.0, "6x9": 123.0}
 PARTE_INTERNA = 0.4
+# --densidade governa a ENTRELINHA (15.1: entrelinha atada ao corpo). A medida é da COLUNA_MM.
+DENSIDADES = {"compacta": 1.35, "confortavel": 1.5, "arejada": 1.7}
 MARGEM_SUPERIOR, MARGEM_INFERIOR = 0.10, 0.11
 # ESTIMATIVA: largura média de um caractere de texto corrido, em em, nas fontes serifadas da pilha.
 # A medição real (renderizar e contar) cabe a uma tarefa posterior.
@@ -61,6 +63,9 @@ def _carregar_variacao(pasta: Path, variacao: str) -> dict[str, str]:
     for nome in VARIAVEIS:
         if re.search(r"[<>{}]|url\(|@import", str(valores[nome])):
             raise ValueError(f"Valor inválido em {nome} da variação '{variacao}'.")
+    if valores["--densidade"] not in DENSIDADES:
+        raise ValueError(f"Densidade '{valores['--densidade']}' inválida na variação '{variacao}'. "
+                         f"Aceitas: {', '.join(DENSIDADES)}.")
     return {nome: str(valores[nome]) for nome in VARIAVEIS}
 
 
@@ -81,7 +86,8 @@ def _css_formato(formato: str, valores: dict[str, str], nivel: str) -> str:
     escala = float(valores["--escala"])
     tamanhos = "".join(f"  --t{n}: {_num(escala ** n)}em;\n" for n in range(1, 5))
     return (
-        f":root {{\n  --corpo: {_num(corpo_pt(formato, nivel))}pt;\n{tamanhos}}}\n"
+        f":root {{\n  --corpo: {_num(corpo_pt(formato, nivel))}pt;\n"
+        f"  --entrelinha: {DENSIDADES[valores['--densidade']]};\n{tamanhos}}}\n"
         f"@page {{ size: {largura} {altura}; "
         f"margin-top: {_num(h * MARGEM_SUPERIOR)}mm; margin-bottom: {_num(h * MARGEM_INFERIOR)}mm; }}\n"
         f"@page :left {{ margin-left: {_num(externa)}mm; margin-right: {_num(interna)}mm; }}\n"

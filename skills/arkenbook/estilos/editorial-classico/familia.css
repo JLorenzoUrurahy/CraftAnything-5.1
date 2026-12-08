@@ -1,6 +1,6 @@
 /* editorial-classico: o desenho. Lê só variáveis; as cores e fontes vêm de variacoes.json
    e o bloco "formato" do motor entrega --corpo, --t1..--t4 e as margens.
-   --densidade é a medida-alvo nominal da variação; quem a garante é COLUNA_MM.
+   --densidade (compacta, confortavel, arejada) vira a entrelinha, em --entrelinha; a medida é de COLUNA_MM.
 
    Critérios do projeto (15.1), onde cada um é cumprido:
    - escala tipográfica de razão fixa: --t1..--t4 são --escala elevada a 1..4 (calculado pelo motor),
@@ -9,7 +9,8 @@
      montar_html.py), com o corpo fixo por formato (12pt celular, 11pt a4, 10,5pt a5, 11pt 6x9) e
      0,48 em de largura média por caractere (estimativa). a4, a5 e 6x9 ficam em cerca de 66 a 67
      caracteres. Exceção: no celular a leitura vence e a linha fica curta (cerca de 37).
-   - entrelinha atada ao corpo: line-height sem unidade (1.5), sempre relativa ao corpo.
+   - entrelinha atada ao corpo: line-height sem unidade, vindo de --entrelinha (1.35, 1.5 ou 1.7
+     conforme --densidade), sempre relativa ao corpo.
    - margens generosas, externa (15%) maior que a interna (11%): bloco "formato" + @page da base.
    - abertura de capítulo que preenche a página: cabeçalho com respiro de 13em, número em
      versalete, título na maior escala, filete e capitular no primeiro parágrafo.
@@ -27,7 +28,7 @@ body {
   color: var(--cor-texto);
   font-family: var(--fonte-corpo);
   font-size: 1rem;
-  line-height: 1.5;
+  line-height: var(--entrelinha);
   text-align: justify;
   font-variant-numeric: oldstyle-nums;
 }

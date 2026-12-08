@@ -7,7 +7,7 @@
     "--cor-destaque": "#7a2e1d",
     "--cor-apoio": "#5e4e3a",
     "--escala": "1.25",
-    "--densidade": "66"
+    "--densidade": "confortavel"
   },
   "marfim": {
     "--fonte-titulo": "Georgia, \"Times New Roman\", serif",
@@ -17,7 +17,7 @@
     "--cor-destaque": "#1d4e6b",
     "--cor-apoio": "#575b60",
     "--escala": "1.2",
-    "--densidade": "64"
+    "--densidade": "compacta"
   },
   "linho": {
     "--fonte-titulo": "\"Gill Sans\", Calibri, \"Trebuchet MS\", sans-serif",
@@ -27,7 +27,7 @@
     "--cor-destaque": "#2f5d3f",
     "--cor-apoio": "#555d58",
     "--escala": "1.25",
-    "--densidade": "68"
+    "--densidade": "arejada"
   },
   "sepia": {
     "--fonte-titulo": "\"Palatino Linotype\", Palatino, \"Book Antiqua\", serif",
@@ -37,7 +37,7 @@
     "--cor-destaque": "#7d4010",
     "--cor-apoio": "#62492f",
     "--escala": "1.3",
-    "--densidade": "66"
+    "--densidade": "confortavel"
   },
   "grafite": {
     "--fonte-titulo": "\"Gill Sans\", Calibri, \"Trebuchet MS\", sans-serif",
@@ -47,6 +47,6 @@
     "--cor-destaque": "#e0a96d",
     "--cor-apoio": "#a8acb4",
     "--escala": "1.25",
-    "--densidade": "66"
+    "--densidade": "arejada"
   }
 }
