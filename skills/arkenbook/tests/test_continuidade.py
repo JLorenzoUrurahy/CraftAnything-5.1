@@ -138,3 +138,22 @@ def test_continuidade_ausente_ou_corrompida_da_ficha_vazia(tmp_path):
     assert ler_continuidade(tmp_path) == (Ficha(), "")
     (tmp_path / "continuidade.json").write_text(json.dumps([1, 2]), encoding="utf-8")
     assert ler_continuidade(tmp_path) == (Ficha(), "")
+
+
+def test_ler_ficha_com_aninhamento_absurdo_mantem_a_anterior_e_avisa():
+    anterior = Ficha(fatos=["a torre caiu"])
+    nova, aviso = ler_ficha("[" * 100000, anterior)
+    assert nova == anterior and aviso != ""
+    nova, aviso = ler_ficha('{"a":' + "[" * 100000, anterior)
+    assert nova == anterior and aviso != ""
+
+
+def test_ler_ficha_com_resposta_que_nao_e_texto_mantem_a_anterior_e_avisa():
+    anterior = Ficha(fatos=["a torre caiu"])
+    nova, aviso = ler_ficha(None, anterior)
+    assert nova == anterior and aviso != ""
+
+
+def test_continuidade_com_aninhamento_absurdo_da_ficha_vazia(tmp_path):
+    (tmp_path / "continuidade.json").write_text("[" * 100000, encoding="utf-8")
+    assert ler_continuidade(tmp_path) == (Ficha(), "")

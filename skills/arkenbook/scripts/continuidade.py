@@ -78,15 +78,17 @@ def ler_ficha(bruto: str, anterior: Ficha) -> tuple[Ficha, str]:
     Aceita JSON cercado de crases e de conversa. Se não achar JSON válido, mantém a
     ficha anterior e avisa; nunca levanta exceção por causa da resposta do modelo.
     """
+    if not isinstance(bruto, str):
+        return _copia(anterior), "a resposta do modelo não veio como texto; ficha anterior mantida"
     dados = None
     try:
         dados = json.loads(bruto)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         inicio, fim = bruto.find("{"), bruto.rfind("}")
         if inicio != -1 and fim > inicio:
             try:
                 dados = json.loads(bruto[inicio:fim + 1])
-            except ValueError:
+            except (ValueError, RecursionError):
                 dados = None
     if dados is None:
         return _copia(anterior), "a resposta do modelo não trazia um JSON válido; ficha anterior mantida"
@@ -176,7 +178,7 @@ def ler_continuidade(pasta: Path) -> tuple[Ficha, str]:
         ficha_bruta, resumo = dados["ficha"], dados["resumo"]
         if not isinstance(ficha_bruta, dict) or not isinstance(resumo, str):
             return Ficha(), ""
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return Ficha(), ""
     ficha, _ = _mesclar(ficha_bruta, Ficha())
     return ficha, resumo
