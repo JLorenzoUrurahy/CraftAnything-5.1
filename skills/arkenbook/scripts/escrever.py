@@ -59,6 +59,7 @@ def escrever_livro(pasta: Path, provedor, modelo: str, ao_progredir=None) -> Non
 
         capitulo.texto = texto
         capitulo.estado = "pronto"
+        salvar(livro, pasta)  # o capítulo é o que custou dinheiro: vai a disco antes do resto
 
         try:
             novo = provedor.gerar(modelo, mensagens_de_resumo(resumo, texto), MAX_TOKENS_RESUMO)
@@ -77,7 +78,6 @@ def escrever_livro(pasta: Path, provedor, modelo: str, ao_progredir=None) -> Non
         except FalhaDoProvedor as falha:
             _avisar(pasta, capitulo.numero, f"falha ao atualizar a ficha ({falha}); ficha anterior mantida")
 
-        salvar(livro, pasta)
         salvar_continuidade(pasta, ficha, resumo)
         if ao_progredir:
             ao_progredir(capitulo.numero, total, "pronto")

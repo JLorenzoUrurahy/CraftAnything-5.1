@@ -108,8 +108,7 @@ def test_grava_cada_capitulo_antes_de_comecar_o_proximo(tmp_path):
     class Conferente(ProvedorBom):
         def gerar(self, modelo, mensagens, max_tokens):
             if _tipo(mensagens) == "capitulo":
-                vistos.append(sorted(q.name for q in (tmp_path / "capitulos").glob("*.md")
-                                     if q.read_text(encoding="utf-8")))
+                vistos.append(sorted(q.name for q in (tmp_path / "capitulos").glob("*.md")))
             return super().gerar(modelo, mensagens, max_tokens)
 
     escrever_livro(tmp_path, Conferente(), "m")
@@ -187,3 +186,16 @@ def test_ao_progredir_recebe_erro_quando_o_capitulo_falha(tmp_path, provedor_que
     chamadas = []
     escrever_livro(tmp_path, provedor_que_falha_no_3, "m", ao_progredir=lambda n, t, e: chamadas.append((n, e)))
     assert chamadas == [(1, "pronto"), (2, "pronto"), (3, "erro")]
+
+
+def test_capitulo_pronto_vai_a_disco_antes_do_resumo(tmp_path):
+    class CaiNoResumo(ProvedorBom):
+        def gerar(self, modelo, mensagens, max_tokens):
+            if _tipo(mensagens) == "resumo":
+                raise KeyboardInterrupt  # simula queda do processo
+            return super().gerar(modelo, mensagens, max_tokens)
+
+    with pytest.raises(KeyboardInterrupt):
+        escrever_livro(tmp_path, CaiNoResumo(), "m")
+    primeiro = carregar(tmp_path).capitulos[0]
+    assert primeiro.estado == "pronto" and primeiro.texto == "texto do capitulo 1"

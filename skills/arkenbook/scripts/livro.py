@@ -55,6 +55,8 @@ def salvar(livro: Livro, pasta: Path) -> None:
     (pasta / "livro.json").write_text(
         json.dumps(dados, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     for capitulo in livro.capitulos:
+        if not capitulo.texto:
+            continue
         caminho_capitulo(capitulo, pasta).write_text(capitulo.texto, encoding="utf-8")
 
 

@@ -21,3 +21,13 @@ def test_carregar_devolve_o_que_salvar_gravou(tmp_path):
 
 def test_slug_tira_acento_e_pontuacao():
     assert caminho_capitulo(Capitulo(3, "Ação & Reação!", "p", "pendente"), Path("/x")).name == "03-acao-reacao.md"
+
+
+def test_salvar_nao_grava_arquivo_para_capitulo_sem_texto(tmp_path):
+    livro = Livro("T", "A", "pt", "editorial-classico", "6x9", "b", [
+        Capitulo(1, "Um", "p", "pronto", "texto escrito"),
+        Capitulo(2, "Dois", "p", "pendente"),
+    ])
+    salvar(livro, tmp_path)
+    assert sorted(q.name for q in (tmp_path / "capitulos").glob("*.md")) == ["01-um.md"]
+    assert carregar(tmp_path).capitulos[1].texto == ""
