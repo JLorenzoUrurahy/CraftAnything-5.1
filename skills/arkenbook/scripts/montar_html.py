@@ -52,6 +52,32 @@ def _num(x: float) -> str:
     return f"{x:.2f}".rstrip("0").rstrip(".")
 
 
+# Lista branca por variável. O valor entra cru num bloco :root dentro do <style>; só o que casa com
+# estes padrões passa, então nada de ;, comentário, barra invertida, url() ou image-set() chega ao CSS.
+COR = re.compile(r"#[0-9a-fA-F]{3,8}")
+FONTE = re.compile(r"[A-Za-z0-9 ,\"'-]+")
+ESCALA_MIN, ESCALA_MAX = 1.05, 1.6
+
+
+def _validar_valor(nome: str, valor: str, variacao: str) -> None:
+    if nome.startswith("--cor-"):
+        ok, aceito = COR.fullmatch(valor), "uma cor hexadecimal, como #f4ecd8 (3 a 8 dígitos)"
+    elif nome.startswith("--fonte-"):
+        ok = FONTE.fullmatch(valor)
+        aceito = "uma pilha de fontes só com letras, dígitos, espaços, vírgulas, aspas e hífens"
+    elif nome == "--escala":
+        try:
+            ok = ESCALA_MIN <= float(valor) <= ESCALA_MAX   # nan e inf falham na comparação
+        except ValueError:
+            ok = False
+        aceito = f"um número entre {ESCALA_MIN} e {ESCALA_MAX}"
+    else:
+        ok, aceito = valor in DENSIDADES, f"uma destas palavras: {', '.join(DENSIDADES)}"
+    if not ok:
+        raise ValueError(f"Valor inválido em {nome} da variação '{variacao}': encontrei {valor!r}; "
+                         f"aceito {aceito}.")
+
+
 def _carregar_variacao(pasta: Path, variacao: str) -> dict[str, str]:
     dados = json.loads((pasta / "variacoes.json").read_text(encoding="utf-8"))
     if variacao not in dados:
@@ -61,11 +87,7 @@ def _carregar_variacao(pasta: Path, variacao: str) -> dict[str, str]:
     if faltam:
         raise ValueError(f"A variação '{variacao}' não define: {', '.join(faltam)}.")
     for nome in VARIAVEIS:
-        if re.search(r"[<>{}]|url\(|@import", str(valores[nome])):
-            raise ValueError(f"Valor inválido em {nome} da variação '{variacao}'.")
-    if valores["--densidade"] not in DENSIDADES:
-        raise ValueError(f"Densidade '{valores['--densidade']}' inválida na variação '{variacao}'. "
-                         f"Aceitas: {', '.join(DENSIDADES)}.")
+        _validar_valor(nome, str(valores[nome]), variacao)
     return {nome: str(valores[nome]) for nome in VARIAVEIS}
 
 
@@ -76,20 +98,33 @@ def corpo_pt(formato: str, nivel: str = "medio") -> float:
     return CORPO_PT[formato] * NIVEIS[nivel]
 
 
+def coluna_mm(formato: str, nivel: str = "medio") -> float:
+    """Largura da coluna em mm. Nos formatos de papel acompanha o nível (o corpo cresce, a coluna
+    cresce junto, e a medida em caracteres se mantém). No celular fica fixa: a página de 90mm não
+    tem folga para crescer, então lá a medida varia um pouco com o nível (ainda dentro de 30 a 48)."""
+    if formato == "celular":
+        return COLUNA_MM[formato]
+    return COLUNA_MM[formato] * NIVEIS[nivel]
+
+
 def _css_formato(formato: str, valores: dict[str, str], nivel: str) -> str:
     """Bloco com tudo que depende do formato: size, margens, corpo e escala, calculados aqui
     porque o Chromium não resolve custom properties dentro de @page."""
     largura, altura = FORMATOS[formato]
     w, h = _mm(largura), _mm(altura)
-    sobra = w - COLUNA_MM[formato]
+    sobra = w - coluna_mm(formato, nivel)
     interna, externa = sobra * PARTE_INTERNA, sobra * (1 - PARTE_INTERNA)
     escala = float(valores["--escala"])
-    tamanhos = "".join(f"  --t{n}: {_num(escala ** n)}em;\n" for n in range(1, 5))
+    tamanhos = "".join(f"  --t{n}: {_num(escala ** n)}em;\n" for n in range(0, 5))
+    # --t0 = escala^-1, o passo abaixo do corpo: rótulos e caixas de margem (@page não lê custom
+    # properties no Chromium, por isso o valor entra numérico).
+    caixas = f"font-size: {_num(escala ** -1)}em;"
     return (
         f":root {{\n  --corpo: {_num(corpo_pt(formato, nivel))}pt;\n"
         f"  --entrelinha: {DENSIDADES[valores['--densidade']]};\n{tamanhos}}}\n"
         f"@page {{ size: {largura} {altura}; "
-        f"margin-top: {_num(h * MARGEM_SUPERIOR)}mm; margin-bottom: {_num(h * MARGEM_INFERIOR)}mm; }}\n"
+        f"margin-top: {_num(h * MARGEM_SUPERIOR)}mm; margin-bottom: {_num(h * MARGEM_INFERIOR)}mm;\n"
+        f"  @top-center {{ {caixas} }}\n  @bottom-center {{ {caixas} }} }}\n"
         f"@page :left {{ margin-left: {_num(externa)}mm; margin-right: {_num(interna)}mm; }}\n"
         f"@page :right {{ margin-left: {_num(interna)}mm; margin-right: {_num(externa)}mm; }}\n"
     )

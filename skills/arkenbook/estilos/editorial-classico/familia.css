@@ -3,7 +3,7 @@
    --densidade (compacta, confortavel, arejada) vira a entrelinha, em --entrelinha; a medida é de COLUNA_MM.
 
    Critérios do projeto (15.1), onde cada um é cumprido:
-   - escala tipográfica de razão fixa: --t1..--t4 são --escala elevada a 1..4 (calculado pelo motor),
+   - escala tipográfica de razão fixa: --t0..--t4 são --escala elevada a -1..4 (calculado pelo motor),
      e todo tamanho de título abaixo é um deles; nenhum tamanho de título é escolhido à mão.
    - medida de 60 a 75 caracteres: vem da LARGURA DA COLUNA de texto por formato (COLUNA_MM em
      montar_html.py), com o corpo fixo por formato (12pt celular, 11pt a4, 10,5pt a5, 11pt 6x9) e
@@ -73,7 +73,7 @@ em { font-style: italic; }
   margin: 1.2em auto;
 }
 .capa .autor {
-  font-size: var(--t2);
+  font-size: var(--t1);
   color: var(--cor-apoio);
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -93,7 +93,7 @@ em { font-style: italic; }
 .sumario li {
   counter-increment: item;
   font-size: 1em;
-  line-height: 1.5;
+  line-height: var(--entrelinha);
   margin: 0 0 0.9em;
   padding-bottom: 0.45em;
   border-bottom: 0.06em solid var(--cor-apoio);
@@ -116,7 +116,7 @@ em { font-style: italic; }
 }
 .capitulo .rotulo {
   display: block;
-  font-size: 0.85em;
+  font-size: var(--t0);
   letter-spacing: 0.25em;
   text-transform: uppercase;
   color: var(--cor-apoio);
@@ -140,6 +140,7 @@ em { font-style: italic; }
 }
 .capitulo > header + p::first-letter {
   font-family: var(--fonte-titulo);
+  /* capitular: tamanho de exibição deliberado, fora da escala */
   font-size: 3.3em;
   line-height: 0.8;
   float: left;

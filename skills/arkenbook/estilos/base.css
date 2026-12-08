@@ -2,27 +2,21 @@
    Os valores de @page abaixo são o padrão (A5). O motor (montar_html.py) acrescenta depois deste
    arquivo o bloco "formato", com size e margens do formato escolhido, que vence pela cascata. */
 
+/* A geometria (size, margens, medianiz em @page :left/:right e o tamanho das caixas de margem) é
+   emitida por montar_html.py para o formato escolhido: o Chromium não resolve custom properties
+   dentro de @page, então não há valores de geometria aqui. Esta base é estrutural. */
 @page {
-  size: 148mm 210mm;
-  margin: 21mm 18.6mm 23mm 12.4mm;
   /* Melhoria progressiva: o Chromium NÃO renderiza string-set/string() hoje, então o título
      corrente não chega ao PDF. A regra fica para motores que a suportam. */
   @top-center {
     content: string(titulo-corrente);
-    font-size: 0.75em;
     letter-spacing: 0.08em;
   }
   /* Verificado no Chromium: o número da página é renderizado. */
   @bottom-center {
     content: counter(page);
-    font-size: 0.8em;
   }
 }
-
-/* Medianiz: a margem INTERNA é a da lombada. Página par (esquerda) tem a lombada à direita;
-   página ímpar (direita) tem a lombada à esquerda. A externa é maior que a interna. */
-@page :left  { margin-left: 18.6mm; margin-right: 12.4mm; }
-@page :right { margin-left: 12.4mm; margin-right: 18.6mm; }
 
 /* Capa e sumário não levam cabeçalho nem número de página. */
 @page capa    { @top-center { content: none; } @bottom-center { content: none; } }
@@ -31,7 +25,10 @@
 .capa    { page: capa; break-after: page; }
 .sumario { page: sumario; break-after: page; }
 
-.capitulo { break-before: recto; }
+/* Chromium trata "recto" e "right" como quebra comum e NÃO insere a página em branco para chegar
+   à direita: hoje, nele, um capítulo pode abrir em página esquerda (par). A primeira declaração
+   garante a quebra; a segunda vale para motores que entendem recto. */
+.capitulo { break-before: page; break-before: recto; }
 .capitulo h1 { string-set: titulo-corrente content(); }
 
 p, li, blockquote {

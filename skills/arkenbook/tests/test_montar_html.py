@@ -113,11 +113,13 @@ def test_documento_completo_autocontido_e_sem_rede():
 def test_cada_variacao_tem_as_oito_variaveis_e_duas_familias_no_maximo(nome):
     import json
     dados = json.loads((ESTILOS / "editorial-classico" / "variacoes.json").read_text(encoding="utf-8"))
-    assert set(dados) == {"pergaminho", "marfim", "linho", "sepia", "grafite"}
+    assert {"pergaminho", "marfim", "linho", "sepia", "grafite"} <= set(dados)   # o usuário pode somar a 31ª
     v = dados[nome]
     assert set(v) == {"--fonte-titulo", "--fonte-corpo", "--cor-fundo", "--cor-texto",
                       "--cor-destaque", "--cor-apoio", "--escala", "--densidade"}
     assert "url(" not in v["--fonte-titulo"] + v["--fonte-corpo"]
+    familias = {pilha.split(",")[0].strip().strip("\"'") for pilha in (v["--fonte-titulo"], v["--fonte-corpo"])}
+    assert len(familias) <= 2
 
 
 @pytest.mark.parametrize("formato", sorted(FORMATOS))
@@ -141,10 +143,10 @@ def test_niveis_de_ajuste_fino_multiplicam_o_corpo_base():
         corpo_pt("a4", "enorme")
 
 
-def _medida_estimada(formato):
+def _medida_estimada(formato, nivel="medio"):
     """Caracteres por linha, lidos do CSS que o montar emitiu. 0,48 em por caractere é ESTIMATIVA;
     a medição real (renderizar e contar) pertence a uma tarefa posterior."""
-    html = montar(_livro(formato), "editorial-classico", "pergaminho", ESTILOS)
+    html = montar(_livro(formato), "editorial-classico", "pergaminho", ESTILOS, nivel)
     largura = float(FORMATOS[formato][0].removesuffix("mm"))
     # a última regra vence pela cascata: é a do bloco de formato, não o padrão A5 da base.css
     direita = re.findall(r"@page :right \{ margin-left: ([\d.]+)mm; margin-right: ([\d.]+)mm", html)[-1]
@@ -155,14 +157,16 @@ def _medida_estimada(formato):
     return coluna / (corpo_mm * LARGURA_MEDIA_CARACTERE)
 
 
+@pytest.mark.parametrize("nivel", ["pequeno", "medio", "grande"])
 @pytest.mark.parametrize("formato", ["a4", "a5", "6x9"])
-def test_medida_de_60_a_75_caracteres_nos_formatos_de_papel(formato):
-    assert 60 <= _medida_estimada(formato) <= 75
+def test_medida_de_60_a_75_caracteres_nos_formatos_de_papel(formato, nivel):
+    assert 60 <= _medida_estimada(formato, nivel) <= 75
 
 
-def test_medida_do_celular_fica_na_faixa_de_leitura_no_telefone():
+@pytest.mark.parametrize("nivel", ["pequeno", "medio", "grande"])
+def test_medida_do_celular_fica_na_faixa_de_leitura_no_telefone(nivel):
     # 15.2 manda corpo grande no celular; no telefone a leitura vive de 30 a 48 caracteres por linha.
-    assert 30 <= _medida_estimada("celular") <= 48
+    assert 30 <= _medida_estimada("celular", nivel) <= 48
 
 
 def test_corpo_emitido_no_css_e_o_calculado():
@@ -190,3 +194,76 @@ def test_densidade_invalida_diz_a_variacao_e_lista_as_palavras(tmp_path):
     arq.write_text(json.dumps(dados), encoding="utf-8")
     with pytest.raises(ValueError, match="marfim.*compacta.*confortavel.*arejada"):
         montar(_livro(), "editorial-classico", "marfim", tmp_path / "estilos")
+
+
+# --- correções da rodada 1 ---
+
+def _com_variacao(tmp_path, nome, variavel, valor):
+    import json, shutil
+    shutil.copytree(ESTILOS, tmp_path / "estilos")
+    arq = tmp_path / "estilos" / "editorial-classico" / "variacoes.json"
+    dados = json.loads(arq.read_text(encoding="utf-8"))
+    dados[nome][variavel] = valor
+    arq.write_text(json.dumps(dados), encoding="utf-8")
+    return tmp_path / "estilos"
+
+
+FUROS = [
+    ("--cor-fundo", "URL(http://x/y.png)"),
+    ("--cor-fundo", "url(http://x/y.png)"),
+    ("--cor-fundo", "#000; position:fixed"),
+    ("--cor-fundo", "red; /*"),
+    ("--cor-fundo", "\\75rl(http://x)"),
+    ("--cor-fundo", "image-set(\"http://x/a.png\" 1x)"),
+    ("--cor-texto", "#fff }"),
+    ("--cor-destaque", "<b>"),
+    ("--cor-apoio", "red"),
+    ("--fonte-corpo", "Georgia; background:url(x)"),
+    ("--fonte-titulo", "Georgia, /* x */ serif"),
+    ("--fonte-titulo", "\\47eorgia"),
+    ("--fonte-corpo", "Georgia { }"),
+    ("--fonte-corpo", "@import"),
+    ("--fonte-corpo", "local(Georgia)"),
+    ("--escala", "9"),
+    ("--escala", "1.0"),
+    ("--escala", "nan"),
+    ("--escala", "inf"),
+    ("--escala", "1.25; x"),
+    ("--densidade", "66"),
+]
+
+
+@pytest.mark.parametrize("variavel,valor", FUROS)
+def test_valor_fora_da_lista_branca_e_recusado_com_variavel_e_variacao(tmp_path, variavel, valor):
+    pasta = _com_variacao(tmp_path, "marfim", variavel, valor)
+    with pytest.raises(ValueError) as erro:
+        montar(_livro(), "editorial-classico", "marfim", pasta)
+    mensagem = str(erro.value)
+    assert variavel in mensagem and "marfim" in mensagem and repr(valor) in mensagem and "aceito" in mensagem
+
+
+def _regra(css, seletor):
+    achou = re.search(r"(?m)^" + re.escape(seletor) + r"\s*\{([^}]*)\}", css)
+    assert achou, seletor
+    return achou[1]
+
+
+def test_familia_css_consome_as_variaveis_que_o_motor_emite():
+    css = (ESTILOS / "editorial-classico" / "familia.css").read_text(encoding="utf-8")
+    assert re.search(r"font-size:\s*var\(--corpo\)", _regra(css, "html"))
+    assert re.search(r"line-height:\s*var\(--entrelinha\)", _regra(css, "body"))
+    assert re.search(r"line-height:\s*var\(--entrelinha\)", _regra(css, ".sumario li"))
+    assert "var(--t4)" in _regra(css, ".capitulo h1") and "var(--t4)" in _regra(css, ".capa h1")
+    assert "var(--t2)" in _regra(css, "h2") and "var(--t3)" in _regra(css, ".sumario h2")
+    assert "var(--t1)" in _regra(css, ".capa .autor") and "var(--t0)" in _regra(css, ".capitulo .rotulo")
+
+
+def test_caixas_de_margem_usam_o_passo_t0_da_escala():
+    html = montar(_livro(), "editorial-classico", "pergaminho", ESTILOS)   # escala 1.25 -> 0.8em
+    assert "@top-center { font-size: 0.8em; }" in html and "@bottom-center { font-size: 0.8em; }" in html
+
+
+def test_base_css_nao_declara_geometria_e_capitulo_quebra_pagina_e_recto():
+    base = (ESTILOS / "base.css").read_text(encoding="utf-8")
+    assert not re.search(r"\bsize\s*:|\bmargin\s*:|margin-(left|right|top|bottom)\s*:", base)
+    assert "break-before: page; break-before: recto;" in base
