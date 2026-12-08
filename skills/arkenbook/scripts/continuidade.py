@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Continuidade do livro: ficha, resumo corrido e montagem do contexto.
+
+O contexto entregue ao modelo para escrever um capítulo tem tamanho praticamente
+constante, por mais longo que o livro fique. Ele reúne, nesta ordem: briefing global,
+sumário da obra (só títulos), resumo corrido, ficha, cauda do capítulo anterior e o
+prompt do capítulo pedido.
+
+Os prompts de resumo e de ficha ficam em referencias/prompts.md, não no código.
+O texto devolvido pelo modelo é só dado: nunca é executado.
+
+Só biblioteca padrão.
+"""
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+from livro import Livro
+
+ARQUIVO_PROMPTS = Path(__file__).resolve().parent.parent / "referencias" / "prompts.md"
+MARCADOR_PROMPT = "## PROMPT:"
+ARQUIVO_CONTINUIDADE = "continuidade.json"
+
+CAMPOS_DICT = ("personagens", "lugares", "termos", "estilo")
+CAMPOS_LISTA = ("fatos", "pendencias")
+
+
+@dataclass
+class Ficha:
+    personagens: dict[str, str] = field(default_factory=dict)
+    lugares: dict[str, str] = field(default_factory=dict)
+    termos: dict[str, str] = field(default_factory=dict)
+    fatos: list[str] = field(default_factory=list)
+    estilo: dict[str, str] = field(default_factory=dict)
+    pendencias: list[str] = field(default_factory=list)
+
+
+def _copia(ficha: Ficha) -> Ficha:
+    return Ficha(**{k: (dict(v) if isinstance(v, dict) else list(v)) for k, v in asdict(ficha).items()})
+
+
+def _mesclar(dados: dict, anterior: Ficha) -> tuple[Ficha, str]:
+    """Soma `dados` à ficha anterior, campo a campo. Tipos errados são ignorados e avisados."""
+    ficha = _copia(anterior)
+    avisos = []
+    for campo in CAMPOS_DICT:
+        if campo not in dados:
+            continue
+        valor = dados[campo]
+        if not isinstance(valor, dict):
+            avisos.append(f"campo '{campo}' ignorado: esperava um objeto")
+            continue
+        destino = getattr(ficha, campo)
+        for chave, item in valor.items():
+            if isinstance(item, str):
+                destino[str(chave)] = item
+            else:
+                avisos.append(f"entrada '{chave}' de '{campo}' ignorada: esperava texto")
+    for campo in CAMPOS_LISTA:
+        if campo not in dados:
+            continue
+        valor = dados[campo]
+        if not isinstance(valor, list):
+            avisos.append(f"campo '{campo}' ignorado: esperava uma lista")
+            continue
+        destino = getattr(ficha, campo)
+        for item in valor:
+            if not isinstance(item, str):
+                avisos.append(f"item de '{campo}' ignorado: esperava texto")
+            elif item not in destino:
+                destino.append(item)
+    return ficha, "; ".join(avisos)
+
+
+def ler_ficha(bruto: str, anterior: Ficha) -> tuple[Ficha, str]:
+    """Lê a ficha que o modelo devolveu e a soma à anterior. Devolve (ficha, aviso).
+
+    Aceita JSON cercado de crases e de conversa. Se não achar JSON válido, mantém a
+    ficha anterior e avisa; nunca levanta exceção por causa da resposta do modelo.
+    """
+    dados = None
+    try:
+        dados = json.loads(bruto)
+    except (ValueError, TypeError):
+        inicio, fim = bruto.find("{"), bruto.rfind("}")
+        if inicio != -1 and fim > inicio:
+            try:
+                dados = json.loads(bruto[inicio:fim + 1])
+            except ValueError:
+                dados = None
+    if dados is None:
+        return _copia(anterior), "a resposta do modelo não trazia um JSON válido; ficha anterior mantida"
+    if not isinstance(dados, dict):
+        return _copia(anterior), "a resposta do modelo não era um objeto JSON; ficha anterior mantida"
+    return _mesclar(dados, anterior)
+
+
+def cauda(texto: str, palavras: int = 200) -> str:
+    """Últimas `palavras` palavras inteiras do texto, separadas por um espaço."""
+    if palavras <= 0:
+        return ""
+    return " ".join(texto.split()[-palavras:])
+
+
+def carregar_prompt(nome: str, arquivo: Path | None = None) -> str:
+    """Lê de referencias/prompts.md a seção `## PROMPT: <nome>`."""
+    arquivo = Path(arquivo) if arquivo else ARQUIVO_PROMPTS
+    try:
+        conteudo = arquivo.read_text(encoding="utf-8")
+    except OSError as erro:
+        raise ValueError(f"Não consegui ler o arquivo de prompts '{arquivo}' "
+                         f"(seção '{nome}'): {erro.strerror or erro}") from erro
+    secoes: dict[str, list[str]] = {}
+    atual = None
+    for linha in conteudo.splitlines():
+        if linha.startswith(MARCADOR_PROMPT):
+            atual = linha[len(MARCADOR_PROMPT):].strip()
+            secoes[atual] = []
+        elif atual is not None:
+            secoes[atual].append(linha)
+    texto = "\n".join(secoes.get(nome, [])).strip()
+    if not texto:
+        raise ValueError(f"O arquivo de prompts '{arquivo}' não tem a seção "
+                         f"'{MARCADOR_PROMPT} {nome}' (ou ela está vazia).")
+    return texto
+
+
+def _serializar(ficha: Ficha) -> str:
+    return json.dumps(asdict(ficha), ensure_ascii=False, indent=2)
+
+
+def montar_mensagens(livro: Livro, numero: int, resumo: str, ficha: Ficha) -> list[dict]:
+    """Monta o contexto para escrever o capítulo `numero` (projeto, 9.3)."""
+    capitulo = next((c for c in livro.capitulos if c.numero == numero), None)
+    if capitulo is None:
+        raise ValueError(f"O livro não tem o capítulo {numero}.")
+    anterior = next((c for c in livro.capitulos if c.numero == numero - 1), None)
+    sumario = "\n".join(f"{c.numero}. {c.titulo}" for c in livro.capitulos)
+    partes = [
+        f"BRIEFING DO LIVRO\n{livro.briefing}",
+        f"SUMÁRIO DA OBRA\n{sumario}",
+        f"RESUMO DO QUE JÁ FOI ESCRITO\n{resumo.strip() or '(ainda não há resumo)'}",
+        f"FICHA DE CONTINUIDADE\n{_serializar(ficha)}",
+    ]
+    final_anterior = cauda(anterior.texto) if anterior else ""
+    if final_anterior:
+        partes.append(f"FINAL DO CAPÍTULO ANTERIOR\n{final_anterior}")
+    return [
+        {"papel": "sistema", "texto": "\n\n".join(partes)},
+        {"papel": "usuario",
+         "texto": f"Escreva o capítulo {capitulo.numero}, \"{capitulo.titulo}\".\n\n{capitulo.prompt}"},
+    ]
+
+
+def mensagens_de_resumo(resumo_atual: str, texto_novo: str) -> list[dict]:
+    """Mensagens que pedem ao modelo o novo resumo corrido, que substitui o atual."""
+    return [
+        {"papel": "sistema", "texto": carregar_prompt("resumo")},
+        {"papel": "usuario",
+         "texto": f"RESUMO ATUAL\n{resumo_atual.strip() or '(vazio)'}\n\nCAPÍTULO NOVO\n{texto_novo}"},
+    ]
+
+
+def mensagens_de_ficha(ficha: Ficha, texto_novo: str) -> list[dict]:
+    """Mensagens que pedem ao modelo a ficha inteira atualizada, em JSON."""
+    return [
+        {"papel": "sistema", "texto": carregar_prompt("ficha")},
+        {"papel": "usuario", "texto": f"FICHA ATUAL\n{_serializar(ficha)}\n\nCAPÍTULO NOVO\n{texto_novo}"},
+    ]
+
+
+def ler_continuidade(pasta: Path) -> tuple[Ficha, str]:
+    """Lê ficha e resumo da pasta do livro. Ausente ou corrompido: ficha vazia, resumo vazio."""
+    try:
+        dados = json.loads((Path(pasta) / ARQUIVO_CONTINUIDADE).read_text(encoding="utf-8"))
+        ficha_bruta, resumo = dados["ficha"], dados["resumo"]
+        if not isinstance(ficha_bruta, dict) or not isinstance(resumo, str):
+            return Ficha(), ""
+    except (OSError, ValueError, KeyError, TypeError):
+        return Ficha(), ""
+    ficha, _ = _mesclar(ficha_bruta, Ficha())
+    return ficha, resumo
+
+
+def salvar_continuidade(pasta: Path, ficha: Ficha, resumo: str) -> None:
+    """Grava ficha e resumo em continuidade.json, criando a pasta se preciso."""
+    pasta = Path(pasta)
+    pasta.mkdir(parents=True, exist_ok=True)
+    conteudo = json.dumps({"ficha": asdict(ficha), "resumo": resumo}, ensure_ascii=False, indent=2)
+    (pasta / ARQUIVO_CONTINUIDADE).write_text(conteudo, encoding="utf-8")
