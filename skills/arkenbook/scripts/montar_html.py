@@ -60,7 +60,14 @@ def _num(x: float) -> str:
 # Lista branca por variável. O valor entra cru num bloco :root dentro do <style>; só o que casa com
 # estes padrões passa, então nada de ;, comentário, barra invertida, url() ou image-set() chega ao CSS.
 COR = re.compile(r"#[0-9a-fA-F]{3,8}")
-FONTE = re.compile(r"[A-Za-z0-9 ,\"'-]+")
+# Pilha de fontes: trechos sem aspas e nomes entre aspas fechadas, lidos como estrutura e não por
+# contagem. Contar " e ' em separado deixava passar "'"' (string "'" seguida de ' aberta até o fim da
+# linha, que engolia o ; e a declaração seguinte). Cada aspa abre e fecha um nome; dentro dele não
+# entra aspa nenhuma, nem a do outro tipo: o CSS aceitaria, mas nenhum nome de fonte usado aqui tem
+# aspa, e proibir as duas deixa a regra simples de conferir. Nome entre aspas vazio também é
+# recusado: não nomeia fonte alguma. As alternativas começam por caracteres distintos, então o
+# casamento não retrocede. Só ASCII; fora dos dois tipos de aspa, o mesmo conjunto de antes.
+FONTE = re.compile(r"""(?:[A-Za-z0-9 ,-]|"[A-Za-z0-9 ,-]+"|'[A-Za-z0-9 ,-]+')+""")
 ESCALA_MIN, ESCALA_MAX = 1.05, 1.6
 
 
@@ -68,8 +75,9 @@ def _validar_valor(nome: str, valor: str, variacao: str) -> None:
     if nome.startswith("--cor-"):
         ok, aceito = COR.fullmatch(valor), "uma cor hexadecimal, como #f4ecd8 (3 a 8 dígitos)"
     elif nome.startswith("--fonte-"):
-        ok = FONTE.fullmatch(valor) and valor.count('"') % 2 == 0 and valor.count("'") % 2 == 0
-        aceito = "uma pilha de fontes só com letras, dígitos, espaços, vírgulas, aspas (em número par) e hífens"
+        ok = FONTE.fullmatch(valor)
+        aceito = ("uma pilha de fontes só com letras, dígitos, espaços, vírgulas e hífens, com nomes "
+                  "entre aspas \"...\" ou '...' que abrem e fecham sem outra aspa dentro")
     elif nome == "--escala":
         try:
             # só dígitos ASCII e ponto: float() aceitaria 1.2_5, espaços e dígitos Unicode

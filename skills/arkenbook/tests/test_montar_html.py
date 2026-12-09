@@ -233,6 +233,12 @@ FUROS = [
     ("--fonte-corpo", "local(Georgia)"),
     ("--fonte-corpo", "Georgia, \"Times New Roman, serif"),
     ("--fonte-corpo", "Georgia, 'Times, serif"),
+    ("--fonte-corpo", "\"'\"'"),                         # pares de cada aspa, mas a ' final abre string
+    ("--fonte-corpo", "'\"'\""),
+    ("--fonte-corpo", "\"Times New Roman'"),
+    ("--fonte-corpo", "Georgia, \"Times\"New Roman\""),
+    ("--fonte-corpo", "\"Georgia"),
+    ("--fonte-corpo", ""),
     ("--escala", "1.2_5"),
     ("--escala", " 1.25"),
     ("--escala", "１.25"),
@@ -305,3 +311,16 @@ def test_so_as_duas_variaveis_de_fonte_aparecem_em_font_family():
 def test_escala_sai_no_css_como_o_numero_validado():
     html = montar(_livro(), "editorial-classico", "pergaminho", ESTILOS)
     assert "--escala: 1.25;" in html
+
+
+@pytest.mark.parametrize("valor", ["Georgia, \"Times New Roman\", serif",
+                                   "'Palatino Linotype', Palatino, serif"])
+def test_pilha_de_fontes_com_nomes_entre_aspas_e_aceita_e_sai_inteira(tmp_path, valor):
+    pasta = _com_variacao(tmp_path, "marfim", "--fonte-corpo", valor)
+    html = montar(_livro(), "editorial-classico", "marfim", pasta)
+    assert f"--fonte-corpo: {valor};" in html
+
+
+@pytest.mark.parametrize("nome", ["pergaminho", "marfim", "linho", "sepia", "grafite"])
+def test_as_cinco_variacoes_distribuidas_passam_pela_lista_branca(nome):
+    assert "<style>" in montar(_livro(), "editorial-classico", nome, ESTILOS)
