@@ -324,3 +324,42 @@ def test_pilha_de_fontes_com_nomes_entre_aspas_e_aceita_e_sai_inteira(tmp_path, 
 @pytest.mark.parametrize("nome", ["pergaminho", "marfim", "linho", "sepia", "grafite"])
 def test_as_cinco_variacoes_distribuidas_passam_pela_lista_branca(nome):
     assert "<style>" in montar(_livro(), "editorial-classico", nome, ESTILOS)
+
+
+def _pagina_e_raiz(html):
+    """Bloco @page principal (o primeiro, com size) e o último :root emitido."""
+    pagina = re.search(r"@page \{ size:[^}]*?background: (#[0-9a-fA-F]+);", html)
+    raiz = re.findall(r":root \{\n  --fonte-titulo.*?\n\}", html, re.S)[-1]
+    return pagina, raiz
+
+
+def _variavel(raiz, nome):
+    return re.search(rf"{nome}: ([^;]+);", raiz).group(1)
+
+
+@pytest.mark.parametrize("variacao,cor", [("pergaminho", "#f4ecd8"), ("marfim", "#fbf8f1"), ("sepia", "#efe0c8")])
+def test_page_leva_a_cor_de_fundo_literal_da_variacao(variacao, cor):
+    html = montar(_livro(), "editorial-classico", variacao, ESTILOS)
+    pagina, _ = _pagina_e_raiz(html)
+    assert pagina and pagina.group(1) == cor
+
+
+def test_impressao_deixa_a_pagina_branca_e_o_texto_neutro_escuro_mantendo_destaque_e_apoio():
+    html = montar(_livro(), "editorial-classico", "pergaminho", ESTILOS, para_impressao=True)
+    pagina, raiz = _pagina_e_raiz(html)
+    assert pagina.group(1) == "#ffffff"
+    assert _variavel(raiz, "--cor-fundo") == "#ffffff" and _variavel(raiz, "--cor-texto") == "#1a1a1a"
+    assert _variavel(raiz, "--cor-destaque") == "#7a2e1d" and _variavel(raiz, "--cor-apoio") == "#5e4e3a"
+    assert "#f4ecd8" not in html
+
+
+def test_sem_para_impressao_o_resultado_e_o_de_sempre():
+    padrao = montar(_livro(), "editorial-classico", "pergaminho", ESTILOS)
+    assert padrao == montar(_livro(), "editorial-classico", "pergaminho", ESTILOS, para_impressao=False)
+    _, raiz = _pagina_e_raiz(padrao)
+    assert _variavel(raiz, "--cor-fundo") == "#f4ecd8" and _variavel(raiz, "--cor-texto") == "#2b2118"
+
+
+def test_para_impressao_so_aceita_por_nome():
+    with pytest.raises(TypeError):
+        montar(_livro(), "editorial-classico", "pergaminho", ESTILOS, "medio", True)

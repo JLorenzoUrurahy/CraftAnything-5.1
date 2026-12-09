@@ -144,7 +144,9 @@ def _css_formato(formato: str, valores: dict[str, str], nivel: str) -> str:
     return (
         f":root {{\n  --corpo: {_num(corpo_pt(formato, nivel))}pt;\n"
         f"  --entrelinha: {DENSIDADES[valores['--densidade']]};\n{tamanhos}}}\n"
-        f"@page {{ size: {largura} {altura}; "
+        # background no @page pinta a folha inteira, margens incluídas (no html só pintaria a caixa de
+        # conteúdo); o valor entra literal porque @page não lê custom properties no Chromium.
+        f"@page {{ size: {largura} {altura}; background: {valores['--cor-fundo']};\n  "
         f"margin-top: {_num(h * MARGEM_SUPERIOR)}mm; margin-bottom: {_num(h * MARGEM_INFERIOR)}mm;\n"
         f"  @top-center {{ {caixas} }}\n  @bottom-center {{ {caixas} }} }}\n"
         f"@page :left {{ margin-left: {_num(externa)}mm; margin-right: {_num(interna)}mm; }}\n"
@@ -171,13 +173,20 @@ def _markdown(texto: str) -> str:
     return "\n".join(saida)
 
 
-def montar(livro: Livro, estilo: str, variacao: str, pasta_estilos: Path, nivel: str = "medio") -> str:
+# Impressão em gráfica: sem tinta de fundo (não há sangria) e texto em neutro escuro.
+FUNDO_IMPRESSAO, TEXTO_IMPRESSAO = "#ffffff", "#1a1a1a"
+
+
+def montar(livro: Livro, estilo: str, variacao: str, pasta_estilos: Path, nivel: str = "medio",
+           *, para_impressao: bool = False) -> str:
     if livro.formato not in FORMATOS:
         raise ValueError(f"Formato '{livro.formato}' não existe. Válidos: {', '.join(FORMATOS)}.")
     if not re.fullmatch(r"[a-z0-9-]+", estilo) or not (pasta_estilos / estilo).is_dir():
         raise ValueError(f"Estilo '{estilo}' não existe em {pasta_estilos}.")
     pasta = pasta_estilos / estilo
     valores = _carregar_variacao(pasta, variacao)
+    if para_impressao:   # destaque e apoio ficam como estão na variação
+        valores = {**valores, "--cor-fundo": FUNDO_IMPRESSAO, "--cor-texto": TEXTO_IMPRESSAO}
 
     # --escala sai como o número já validado, não como a string crua (float() aceita "1.2_5", espaços...)
     emitidos = {**valores, "--escala": repr(float(valores["--escala"]))}

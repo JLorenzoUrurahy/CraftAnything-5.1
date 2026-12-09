@@ -1,4 +1,6 @@
+import http.server
 import subprocess
+import threading
 
 import pytest
 
@@ -100,3 +102,32 @@ def test_aviso_acima_de_300_paginas_nomeia_contagem_margem_e_exigencia():
 def test_aviso_acima_de_828_paginas_diz_que_a_kdp_nao_imprime():
     aviso = aviso_de_medianiz("6x9", 829)
     assert "829" in aviso and "828" in aviso
+
+
+def test_nenhuma_requisicao_sai_nem_para_img_nem_para_css(tmp_path):
+    acessos = []
+
+    class Contador(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            acessos.append(self.path)
+            self.send_response(404)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    servidor = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Contador)
+    fio = threading.Thread(target=servidor.serve_forever, daemon=True)
+    fio.start()
+    try:
+        base = f"http://127.0.0.1:{servidor.server_address[1]}"
+        html = (CSS_PAGINA + f'<div style="background: url({base}/fundo.png)">texto</div>'
+                f'<img src="{base}/img.png">')
+        destino = tmp_path / "x.pdf"
+        imprimir_pdf(html, destino)
+        assert destino.read_bytes().startswith(b"%PDF-")
+        assert acessos == [], f"o ouvinte local recebeu {len(acessos)} requisicao(oes): {acessos}"
+    finally:
+        servidor.shutdown()
+        servidor.server_close()
+        fio.join(timeout=5)
