@@ -1,0 +1,11 @@
+{
+  "name": "craftanything",
+  "version": "5.1.0",
+  "description": "Engenharia reversa de sites com o Craft Anything: capturas clean room, análise Deep do código, rotas, APIs, backend, links e comparação entre sistemas.",
+  "author": {
+    "name": "JLorenzoUrurahy"
+  },
+  "repository": "https://github.com/JLorenzoUrurahy/CraftAnything-5.1",
+  "license": "Apache-2.0",
+  "keywords": ["engenharia-reversa", "craft-anything", "web", "osint", "analise-de-sites"]
+}
