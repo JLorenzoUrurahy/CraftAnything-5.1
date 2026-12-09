@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Linha de comando do ArkenBook: novo, sumario, modelos, escrever, status, exportar.
+
+Códigos de saída: 0 deu certo; 2 erro de uso (argumento, arquivo, pasta, chave, opção
+desconhecida, nada a fazer); 1 falha do provedor ou da impressão. A saída normal vai para
+o stdout e cada erro para o stderr, em uma linha. Nunca imprime o valor de uma variável de
+ambiente. Só biblioteca padrão.
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+# `python3 -I` não põe a pasta do script no sys.path: os módulos irmãos entram por aqui.
+PASTA_DOS_SCRIPTS = Path(__file__).resolve().parent
+if str(PASTA_DOS_SCRIPTS) not in sys.path:
+    sys.path.insert(0, str(PASTA_DOS_SCRIPTS))
+
+import briefing  # noqa: E402
+import provedores  # noqa: E402
+from escrever import escrever_livro  # noqa: E402
+from imprimir import FalhaNaImpressao, aviso_de_medianiz, contar_paginas, imprimir_pdf  # noqa: E402
+from livro import Capitulo, Livro, carregar, caminho_capitulo, salvar  # noqa: E402
+from montar_html import FORMATOS, NIVEIS, montar  # noqa: E402
+
+PASTA_DOS_ESTILOS = PASTA_DOS_SCRIPTS.parent / "estilos"
+IDIOMAS = ("pt", "en", "es")
+# arquivo de capítulo, como `livro.caminho_capitulo` o nomeia: NN-slug.md
+ARQUIVO_DE_CAPITULO = re.compile(r"\d{2,}-[a-z0-9-]*\.md")
+
+
+class ErroDeUso(Exception):
+    """O usuário pediu algo que não dá para fazer: vira uma linha no stderr e código 2."""
+
+
+# --- apoio --------------------------------------------------------------------------------
+
+def _estilos_existentes() -> list[str]:
+    if not PASTA_DOS_ESTILOS.is_dir():
+        return []
+    return sorted(p.name for p in PASTA_DOS_ESTILOS.iterdir() if p.is_dir())
+
+
+def _ler_arquivo(caminho: str, o_que: str) -> str:
+    try:
+        return Path(caminho).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        raise ErroDeUso(f"{o_que} não encontrado: {caminho}") from None
+    except (OSError, UnicodeDecodeError) as erro:
+        raise ErroDeUso(f"não consegui ler {o_que} {caminho}: {erro.__class__.__name__}") from None
+
+
+def _carregar_livro(pasta: str):
+    if not (Path(pasta) / "livro.json").is_file():
+        raise ErroDeUso(f"não há livro.json em {pasta}; crie o livro com o subcomando novo")
+    try:
+        return carregar(Path(pasta))
+    except (OSError, ValueError, TypeError, KeyError) as erro:
+        raise ErroDeUso(f"o livro.json de {pasta} está ilegível ({erro.__class__.__name__})") from None
+
+
+def _chave(titulo: str) -> str:
+    return titulo.strip().casefold()
+
+
+def _numerar(capitulos: list[tuple[str, str]]) -> list[str]:
+    return [f"  {n}. {titulo}" for n, (titulo, _) in enumerate(capitulos, start=1)]
+
+
+def _plural(n: int, singular: str, plural: str) -> str:
+    return f"{n} {singular if n == 1 else plural}"
+
+
+def _criar_provedor(nome: str):
+    try:
+        return provedores.criar(nome)
+    except ValueError as erro:
+        raise ErroDeUso(str(erro)) from None
+    except provedores.ChaveAusente as erro:
+        raise ErroDeUso(str(erro)) from None
+
+
+# --- novo ---------------------------------------------------------------------------------
+
+def comando_novo(args) -> int:
+    pasta = Path(args.pasta)
+    if (pasta / "livro.json").exists():
+        raise ErroDeUso(f"já existe um livro em {pasta}; escolha outra pasta (um livro nunca é sobrescrito)")
+    if args.formato not in FORMATOS:
+        raise ErroDeUso(f"formato desconhecido: {args.formato} (use {', '.join(FORMATOS)})")
+    if args.idioma not in IDIOMAS:
+        raise ErroDeUso(f"idioma desconhecido: {args.idioma} (use {', '.join(IDIOMAS)})")
+    estilos = _estilos_existentes()
+    if args.estilo not in estilos:
+        raise ErroDeUso(f"estilo desconhecido: {args.estilo} (use {', '.join(estilos)})")
+
+    geral, capitulos = briefing.separar(_ler_arquivo(args.briefing, "arquivo de briefing"))
+    livro = Livro(titulo=args.titulo, autor=args.autor, idioma=args.idioma, estilo=args.estilo,
+                  formato=args.formato, briefing=geral,
+                  capitulos=[Capitulo(n, titulo, prompt, "pendente")
+                             for n, (titulo, prompt) in enumerate(capitulos, start=1)])
+    salvar(livro, pasta)
+
+    if not capitulos:
+        print("Nenhum capítulo detectado: o briefing não tem marcador de capítulo. "
+              "Falta o sumário; rode: sumario PASTA --de ARQ (veja o formato do marcador no SKILL.md).")
+        return 0
+    print(f"{_plural(len(capitulos), 'capítulo detectado', 'capítulos detectados')}:")
+    print("\n".join(_numerar(capitulos)))
+    return 0
+
+
+# --- sumario ------------------------------------------------------------------------------
+
+def _casar(antigos: list[Capitulo], novos: list[tuple[str, str]]):
+    """Liga cada capítulo antigo a um novo. Devolve (par, renomeados): `par[i]` é o índice em
+    `novos` do antigo `i` (ou None) e `renomeados` lista os índices ligados só por posição."""
+    par: list[int | None] = [None] * len(antigos)
+    usados: set[int] = set()
+    for i, antigo in enumerate(antigos):          # primeiro, o mesmo título (cada um uma vez, em ordem)
+        for j, (titulo, _) in enumerate(novos):
+            if j not in usados and _chave(titulo) == _chave(antigo.titulo):
+                par[i] = j
+                usados.add(j)
+                break
+    renomeados = []
+    for i, antigo in enumerate(antigos):          # depois, o que sobrou na mesma posição é renomeação
+        j = antigo.numero - 1
+        if par[i] is None and 0 <= j < len(novos) and j not in usados:
+            par[i] = j
+            usados.add(j)
+            renomeados.append(i)
+    return par, renomeados
+
+
+def _apagar_arquivos_orfaos(livro: Livro, pasta: Path) -> None:
+    """Remove de capitulos/ os arquivos de capítulo que nenhum capítulo atual com texto usa."""
+    em_uso = {caminho_capitulo(c, pasta) for c in livro.capitulos if c.texto}
+    for arquivo in (pasta / "capitulos").glob("*.md"):
+        if ARQUIVO_DE_CAPITULO.fullmatch(arquivo.name) and arquivo not in em_uso:
+            arquivo.unlink()
+
+
+def _trocar_sumario(pasta: Path, livro: Livro, arquivo: str, descartar: bool) -> int:
+    texto = _ler_arquivo(arquivo, "arquivo de sumário")
+    marcadores = briefing.MARCADOR.search(texto)
+    novos = briefing.separar(texto)[1]
+    if not novos:
+        raise ErroDeUso(f"nenhum marcador de capítulo em {arquivo}; a lista de capítulos não foi alterada")
+
+    antigos = livro.capitulos
+    par, renomeados = _casar(antigos, novos)
+    perdidos = [c for c, j in zip(antigos, par) if j is None and c.texto]
+    if perdidos and not descartar:
+        nomes = ", ".join(f'{c.numero} "{c.titulo}"' for c in perdidos)
+        raise ErroDeUso(f"o novo sumário apagaria texto já escrito: capítulo {nomes}; "
+                        "mantenha esses títulos ou rode de novo com --descartar")
+
+    capitulos = [Capitulo(n, titulo, prompt, "pendente") for n, (titulo, prompt) in enumerate(novos, start=1)]
+    for antigo, j in zip(antigos, par):
+        if j is not None:
+            capitulos[j].estado, capitulos[j].texto, capitulos[j].erro = antigo.estado, antigo.texto, antigo.erro
+    livro.capitulos = capitulos
+    salvar(livro, pasta)
+    _apagar_arquivos_orfaos(livro, pasta)
+
+    if marcadores and texto[:marcadores.start()].strip():
+        print(f"O texto antes do primeiro marcador de {arquivo} foi ignorado.")
+    for i in renomeados:
+        if antigos[i].texto:
+            print(f'capítulo {antigos[i].numero}: título mudou de "{antigos[i].titulo}" '
+                  f'para "{novos[par[i]][0]}", texto mantido')
+    for capitulo in perdidos:
+        print(f'texto descartado: capítulo {capitulo.numero} "{capitulo.titulo}"')
+    print(f"{_plural(len(capitulos), 'capítulo', 'capítulos')} no sumário.")
+    return 0
+
+
+def comando_sumario(args) -> int:
+    pasta = Path(args.pasta)
+    livro = _carregar_livro(args.pasta)
+    if args.de:
+        return _trocar_sumario(pasta, livro, args.de, args.descartar)
+    if args.descartar:
+        raise ErroDeUso("--descartar só vale junto com --de")
+    if not livro.capitulos:
+        print("Nenhum capítulo no livro. Rode: sumario PASTA --de ARQ")
+        return 0
+    for capitulo in livro.capitulos:
+        print(f"{capitulo.numero}. {capitulo.titulo} [{capitulo.estado}]")
+    return 0
+
+
+# --- modelos ------------------------------------------------------------------------------
+
+def comando_modelos(args) -> int:
+    provedor = _criar_provedor(args.provedor)
+    try:
+        modelos = provedor.listar_modelos()
+    except provedores.FalhaDoProvedor as falha:
+        print(f"erro: {falha}", file=sys.stderr)
+        return 1
+    print("\n".join(sorted(modelos)))
+    return 0
+
+
+# --- escrever -----------------------------------------------------------------------------
+
+def comando_escrever(args) -> int:
+    pasta = Path(args.pasta)
+    livro = _carregar_livro(args.pasta)
+    provedor = _criar_provedor(args.provedor)
+    if not livro.capitulos:
+        raise ErroDeUso("o livro não tem capítulos; rode sumario PASTA --de ARQ")
+    if all(c.estado == "pronto" for c in livro.capitulos):
+        raise ErroDeUso("todos os capítulos já estão prontos; nada a escrever")
+
+    def ao_progredir(numero: int, total: int, estado: str) -> None:
+        if estado == "pronto":
+            print(f"capítulo {numero} de {total}", flush=True)
+
+    try:
+        escrever_livro(pasta, provedor, args.modelo, ao_progredir)
+    except provedores.FalhaDoProvedor as falha:
+        print(f"erro: {falha}", file=sys.stderr)
+        return 1
+
+    com_erro = [c for c in carregar(pasta).capitulos if c.estado == "erro"]
+    for capitulo in com_erro:
+        print(f"erro no capítulo {capitulo.numero}: {capitulo.erro}", file=sys.stderr)
+    if com_erro:
+        print("Rode escrever de novo para continuar de onde parou.", file=sys.stderr)
+        return 1
+    print("Todos os capítulos estão prontos.")
+    return 0
+
+
+# --- status -------------------------------------------------------------------------------
+
+def comando_status(args) -> int:
+    livro = _carregar_livro(args.pasta)
+    contagem = {estado: sum(1 for c in livro.capitulos if c.estado == estado)
+                for estado in ("pronto", "pendente", "escrevendo", "erro")}
+    partes = [_plural(contagem["pronto"], "pronto", "prontos"),
+              _plural(contagem["pendente"], "pendente", "pendentes")]
+    if contagem["escrevendo"]:
+        partes.append(f"{contagem['escrevendo']} interrompido(s) no meio")
+    partes.append(f"{contagem['erro']} com erro")
+    print(f"{livro.titulo}: " + ", ".join(partes))
+    for capitulo in livro.capitulos:
+        if capitulo.estado == "erro":
+            print(f"capítulo {capitulo.numero} {capitulo.titulo}: {capitulo.erro}")
+    return 0
+
+
+# --- exportar -----------------------------------------------------------------------------
+
+def comando_exportar(args) -> int:
+    pasta = Path(args.pasta)
+    livro = _carregar_livro(args.pasta)
+    if not args.pdf:
+        raise ErroDeUso("diga o formato de saída: --pdf")
+    if args.nivel not in NIVEIS:
+        raise ErroDeUso(f"nível desconhecido: {args.nivel} (use {', '.join(NIVEIS)})")
+    if not any(c.estado == "pronto" for c in livro.capitulos):
+        raise ErroDeUso("nenhum capítulo está pronto; rode escrever antes de exportar")
+
+    arquivo = PASTA_DOS_ESTILOS / livro.estilo / "variacoes.json"
+    try:
+        variacoes = list(json.loads(arquivo.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        raise ErroDeUso(f"não achei as variações do estilo {livro.estilo}") from None
+    variacao = args.variacao or variacoes[0]
+    if variacao not in variacoes:
+        raise ErroDeUso(f"variação desconhecida: {variacao} (use {', '.join(variacoes)})")
+
+    try:
+        html = montar(livro, livro.estilo, variacao, PASTA_DOS_ESTILOS, args.nivel,
+                      para_impressao=args.impressao)
+    except ValueError as erro:
+        raise ErroDeUso(str(erro)) from None
+    destino = pasta / "livro.pdf"
+    try:
+        imprimir_pdf(html, destino)
+        paginas = contar_paginas(destino)
+    except FalhaNaImpressao as falha:
+        print(f"erro: {falha}", file=sys.stderr)
+        return 1
+    print(f"{destino}: {_plural(paginas, 'página', 'páginas')}.")
+    aviso = aviso_de_medianiz(livro.formato, paginas, args.nivel)
+    if aviso:
+        print(aviso)
+    return 0
+
+
+# --- argumentos ---------------------------------------------------------------------------
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="arkenbook", description="Escreve um livro capítulo a capítulo e imprime em PDF.")
+    sub = parser.add_subparsers(dest="comando", required=True)
+
+    novo = sub.add_parser("novo", help="cria o livro a partir de um arquivo de briefing")
+    novo.add_argument("pasta")
+    novo.add_argument("--briefing", required=True, help="arquivo de texto com o briefing e os marcadores de capítulo")
+    novo.add_argument("--titulo", required=True)
+    novo.add_argument("--autor", required=True)
+    novo.add_argument("--estilo", default="editorial-classico")
+    novo.add_argument("--formato", default="celular")
+    novo.add_argument("--idioma", default="pt")
+    novo.set_defaults(funcao=comando_novo)
+
+    sumario = sub.add_parser("sumario", help="mostra a lista de capítulos, ou a troca com --de")
+    sumario.add_argument("pasta")
+    sumario.add_argument("--de", metavar="ARQ", help="arquivo com a nova lista de capítulos")
+    sumario.add_argument("--descartar", action="store_true", help="com --de: aceita apagar texto já escrito")
+    sumario.set_defaults(funcao=comando_sumario)
+
+    modelos = sub.add_parser("modelos", help="lista os modelos que a sua chave alcança")
+    modelos.add_argument("--provedor", required=True)
+    modelos.set_defaults(funcao=comando_modelos)
+
+    escrever = sub.add_parser("escrever", help="escreve os capítulos que ainda não estão prontos")
+    escrever.add_argument("pasta")
+    escrever.add_argument("--provedor", required=True)
+    escrever.add_argument("--modelo", required=True)
+    escrever.set_defaults(funcao=comando_escrever)
+
+    status = sub.add_parser("status", help="mostra quantos capítulos estão prontos e quais falharam")
+    status.add_argument("pasta")
+    status.set_defaults(funcao=comando_status)
+
+    exportar = sub.add_parser("exportar", help="monta o livro e imprime em PDF")
+    exportar.add_argument("pasta")
+    exportar.add_argument("--pdf", action="store_true")
+    exportar.add_argument("--variacao")
+    exportar.add_argument("--nivel", default="medio")
+    exportar.add_argument("--impressao", action="store_true", help="página branca, para gráfica ou Amazon KDP")
+    exportar.set_defaults(funcao=comando_exportar)
+    return parser
+
+
+def main(argv=None) -> int:
+    args = _parser().parse_args(argv)
+    try:
+        return args.funcao(args)
+    except ErroDeUso as erro:
+        print(f"erro: {erro}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
