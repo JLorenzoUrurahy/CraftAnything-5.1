@@ -1,10 +1,7 @@
-/* base.css: geometria da página, nada decorativo.
-   Os valores de @page abaixo são o padrão (A5). O motor (montar_html.py) acrescenta depois deste
-   arquivo o bloco "formato", com size e margens do formato escolhido, que vence pela cascata. */
-
-/* A geometria (size, margens, medianiz em @page :left/:right e o tamanho das caixas de margem) é
-   emitida por montar_html.py para o formato escolhido: o Chromium não resolve custom properties
-   dentro de @page, então não há valores de geometria aqui. Esta base é estrutural. */
+/* base.css: estrutural, nada decorativo.
+   A geometria (size, margens, medianiz em @page :left/:right e o tamanho das caixas de margem) é
+   emitida por montar_html.py para o formato escolhido, com piso de margem por formato (PISO_MARGEM_MM):
+   o Chromium não resolve custom properties dentro de @page, então não há valores de geometria aqui. */
 @page {
   /* Melhoria progressiva: o Chromium NÃO renderiza string-set/string() hoje, então o título
      corrente não chega ao PDF. A regra fica para motores que a suportam. */

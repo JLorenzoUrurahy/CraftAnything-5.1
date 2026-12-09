@@ -7,11 +7,14 @@
      e todo tamanho de título abaixo é um deles; nenhum tamanho de título é escolhido à mão.
    - medida de 60 a 75 caracteres: vem da LARGURA DA COLUNA de texto por formato (COLUNA_MM em
      montar_html.py), com o corpo fixo por formato (12pt celular, 11pt a4, 10,5pt a5, 11pt 6x9) e
-     0,48 em de largura média por caractere (estimativa). a4, a5 e 6x9 ficam em cerca de 66 a 67
-     caracteres. Exceção: no celular a leitura vence e a linha fica curta (cerca de 37).
+     0,48 em de largura média por caractere (estimativa). a4, a5 e 6x9 ficam em 65 a 67 caracteres
+     em pequeno e medio; em grande o piso das margens limita a coluna e a medida cai para cerca de
+     60 (a5 e 6x9, ver geometria_mm). Exceção: no celular a leitura vence e a linha fica curta
+     (33 a 40 caracteres).
    - entrelinha atada ao corpo: line-height sem unidade, vindo de --entrelinha (1.35, 1.5 ou 1.7
      conforme --densidade), sempre relativa ao corpo.
-   - margens generosas, externa (15%) maior que a interna (11%): bloco "formato" + @page da base.
+   - margens generosas, externa sempre maior que a interna: o motor reparte a sobra da coluna em
+     40% interna e 60% externa, com piso por formato (PISO_MARGEM_MM) que vence a coluna.
    - abertura de capítulo que preenche a página: cabeçalho com respiro de 13em, número em
      versalete, título na maior escala, filete e capitular no primeiro parágrafo.
    - no máximo duas famílias: --fonte-titulo e --fonte-corpo, e mais nenhuma.

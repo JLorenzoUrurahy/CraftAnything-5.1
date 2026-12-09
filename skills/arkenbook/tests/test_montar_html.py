@@ -6,6 +6,7 @@ import pytest
 from livro import Capitulo, Livro
 from montar_html import CORPO_PT, FORMATOS, LARGURA_MEDIA_CARACTERE, DENSIDADES, NIVEIS, PISO_MARGEM_MM, corpo_pt, geometria_mm, montar
 
+GENERICAS = {"serif", "sans-serif", "monospace", "cursive", "fantasy"}
 ESTILOS = Path(__file__).parent.parent / "estilos"   # a pasta de estilos da skill
 
 
@@ -118,8 +119,8 @@ def test_cada_variacao_tem_as_oito_variaveis_e_duas_familias_no_maximo(nome):
     assert set(v) == {"--fonte-titulo", "--fonte-corpo", "--cor-fundo", "--cor-texto",
                       "--cor-destaque", "--cor-apoio", "--escala", "--densidade"}
     assert "url(" not in v["--fonte-titulo"] + v["--fonte-corpo"]
-    familias = {pilha.split(",")[0].strip().strip("\"'") for pilha in (v["--fonte-titulo"], v["--fonte-corpo"])}
-    assert len(familias) <= 2
+    for pilha in (v["--fonte-titulo"], v["--fonte-corpo"]):
+        assert pilha.split(",")[-1].strip() in GENERICAS, f"{nome}: pilha sem genérica final"
 
 
 @pytest.mark.parametrize("formato", sorted(FORMATOS))
@@ -230,6 +231,11 @@ FUROS = [
     ("--fonte-corpo", "Georgia { }"),
     ("--fonte-corpo", "@import"),
     ("--fonte-corpo", "local(Georgia)"),
+    ("--fonte-corpo", "Georgia, \"Times New Roman, serif"),
+    ("--fonte-corpo", "Georgia, 'Times, serif"),
+    ("--escala", "1.2_5"),
+    ("--escala", " 1.25"),
+    ("--escala", "１.25"),
     ("--escala", "9"),
     ("--escala", "1.0"),
     ("--escala", "nan"),
@@ -286,3 +292,16 @@ def test_margens_respeitam_o_piso_e_a_externa_e_maior_que_a_interna(formato, niv
     html = montar(_livro(formato), "editorial-classico", "pergaminho", ESTILOS, nivel)
     direita = re.findall(r"@page :right \{ margin-left: ([\d.]+)mm; margin-right: ([\d.]+)mm", html)[-1]
     assert float(direita[0]) >= piso_int - 0.01 and float(direita[1]) >= piso_ext - 0.01
+
+
+def test_so_as_duas_variaveis_de_fonte_aparecem_em_font_family():
+    for arq in [ESTILOS / "base.css", ESTILOS / "editorial-classico" / "familia.css"]:
+        usos = re.findall(r"font-family\s*:\s*([^;}]*)", arq.read_text(encoding="utf-8"))
+        assert usos or arq.name == "base.css"   # a base é estrutural e pode não declarar fonte
+        for uso in usos:
+            assert uso.strip() in ("var(--fonte-titulo)", "var(--fonte-corpo)"), f"{arq.name}: {uso!r}"
+
+
+def test_escala_sai_no_css_como_o_numero_validado():
+    html = montar(_livro(), "editorial-classico", "pergaminho", ESTILOS)
+    assert "--escala: 1.25;" in html

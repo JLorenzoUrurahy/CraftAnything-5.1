@@ -27,7 +27,8 @@ NIVEIS = {"pequeno": 0.92, "medio": 1.0, "grande": 1.12}
 
 # Largura da coluna de texto, em mm, por formato. É AQUI que se alcança a medida de 60 a 75 caracteres
 # (15.1): coluna = caracteres desejados x 0,48 em x corpo. O que sobra da página vira margem lateral,
-# repartida 40% interna (lombada) e 60% externa, de modo que a externa é sempre maior que a interna.
+# repartida 40% interna (lombada) e 60% externa, de modo que a externa é sempre maior que a interna,
+# sujeita ao piso de margem por formato (PISO_MARGEM_MM), que vence a coluna: ver geometria_mm.
 #   a4: 125mm / (0,48 x 11pt) ~ 67 caracteres; a5: 117mm / (0,48 x 10,5pt) ~ 66; 6x9: 123mm ~ 66.
 # Exceção deliberada, o celular: com corpo grande de 12pt, uma página de 90mm não comporta 45 a 55
 # caracteres (precisaria de 91mm a 112mm de coluna). A leitura no celular vale mais que a medida;
@@ -35,8 +36,9 @@ NIVEIS = {"pequeno": 0.92, "medio": 1.0, "grande": 1.12}
 COLUNA_MM = {"celular": 75.0, "a4": 125.0, "a5": 117.0, "6x9": 123.0}
 PARTE_INTERNA = 0.4
 # Piso das margens, (interna, externa) em mm. A KDP exige no mínimo 9,5mm de margem externa em 6x9 e
-# mais na lombada conforme as páginas; o piso vale para todo formato.
-PISO_MARGEM_MM = {"celular": (5.0, 6.0), "a4": (20.0, 25.0), "a5": (12.0, 15.0), "6x9": (12.0, 15.0)}
+# mais na lombada conforme as páginas (12,7mm de 151 a 300 páginas); o piso vale para todo formato.
+# Acima de 300 páginas a lombada exige mais: só se sabe depois de imprimir, fica para uma tarefa posterior.
+PISO_MARGEM_MM = {"celular": (5.0, 6.0), "a4": (20.0, 25.0), "a5": (12.7, 15.0), "6x9": (12.7, 15.0)}
 # --densidade governa a ENTRELINHA (15.1: entrelinha atada ao corpo). A medida é da COLUNA_MM.
 DENSIDADES = {"compacta": 1.35, "confortavel": 1.5, "arejada": 1.7}
 MARGEM_SUPERIOR, MARGEM_INFERIOR = 0.10, 0.11
@@ -66,11 +68,12 @@ def _validar_valor(nome: str, valor: str, variacao: str) -> None:
     if nome.startswith("--cor-"):
         ok, aceito = COR.fullmatch(valor), "uma cor hexadecimal, como #f4ecd8 (3 a 8 dígitos)"
     elif nome.startswith("--fonte-"):
-        ok = FONTE.fullmatch(valor)
-        aceito = "uma pilha de fontes só com letras, dígitos, espaços, vírgulas, aspas e hífens"
+        ok = FONTE.fullmatch(valor) and valor.count('"') % 2 == 0 and valor.count("'") % 2 == 0
+        aceito = "uma pilha de fontes só com letras, dígitos, espaços, vírgulas, aspas (em número par) e hífens"
     elif nome == "--escala":
         try:
-            ok = ESCALA_MIN <= float(valor) <= ESCALA_MAX   # nan e inf falham na comparação
+            # só dígitos ASCII e ponto: float() aceitaria 1.2_5, espaços e dígitos Unicode
+            ok = bool(re.fullmatch(r"[0-9]+(\.[0-9]+)?", valor)) and ESCALA_MIN <= float(valor) <= ESCALA_MAX
         except ValueError:
             ok = False
         aceito = f"um número entre {ESCALA_MIN} e {ESCALA_MAX}"
@@ -168,7 +171,9 @@ def montar(livro: Livro, estilo: str, variacao: str, pasta_estilos: Path, nivel:
     pasta = pasta_estilos / estilo
     valores = _carregar_variacao(pasta, variacao)
 
-    variaveis = "".join(f"  {nome}: {valores[nome]};\n" for nome in VARIAVEIS)
+    # --escala sai como o número já validado, não como a string crua (float() aceita "1.2_5", espaços...)
+    emitidos = {**valores, "--escala": repr(float(valores["--escala"]))}
+    variaveis = "".join(f"  {nome}: {emitidos[nome]};\n" for nome in VARIAVEIS)
     css = "\n".join([
         (pasta_estilos / "base.css").read_text(encoding="utf-8"),
         f":root {{\n{variaveis}}}\n",
