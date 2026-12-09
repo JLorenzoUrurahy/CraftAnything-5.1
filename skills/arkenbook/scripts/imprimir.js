@@ -17,16 +17,18 @@ async function main() {
   const navegador = await chromium.launch(opcoes);
   try {
     const contexto = await navegador.newContext({ javaScriptEnabled: false });
-    // Só arquivo local, data: e about: passam; tudo o mais é cancelado antes de sair da máquina.
+    // Passam só o próprio HTML, data: e about:; tudo o mais (outros file: inclusive) é cancelado.
+    const alvo = pathToFileURL(path.resolve(html)).href;
     await contexto.route('**/*', (rota) => {
       const url = rota.request().url();
-      if (/^(file|data|about):/i.test(url)) {
+      const proprio = url.startsWith('file:') && new URL(url).href.split('#')[0] === alvo;
+      if (proprio || /^(data|about):/i.test(url)) {
         return rota.continue();
       }
       return rota.abort();
     });
     const pagina = await contexto.newPage();
-    await pagina.goto(pathToFileURL(path.resolve(html)).href);
+    await pagina.goto(alvo);
     await pagina.emulateMedia({ media: 'print' });
     await pagina.pdf({ path: pdf, preferCSSPageSize: true, printBackground: true });
   } finally {
