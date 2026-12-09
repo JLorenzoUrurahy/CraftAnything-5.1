@@ -1,6 +1,4 @@
 """Testes da linha de comando. Nenhum toca a rede: o provedor é trocado por um falso."""
-import json
-
 import pytest
 
 import arkenbook
@@ -116,7 +114,44 @@ def test_novo_recusa_opcao_invalida(tmp_path, capsys, opcao, valor):
     assert capsys.readouterr().err.strip()
 
 
-def test_novo_nao_sobrescreve_um_livro(livro_em_tmp, capsys):
+def test_novo_com_briefing_inexistente_sai_com_2_e_nomeia_o_arquivo(tmp_path, capsys):
+    assert rodar("novo", str(tmp_path / "livro"), "--briefing", str(tmp_path / "nao-existe.md"),
+                 "--titulo", "T", "--autor", "A") == 2
+    assert "nao-existe.md" in capsys.readouterr().err
+
+
+def test_novo_em_pasta_que_e_um_arquivo_sai_com_2_numa_linha(tmp_path, capsys):
+    arquivo = tmp_path / "arquivo"
+    arquivo.write_text("x", encoding="utf-8")
+    assert rodar("novo", str(arquivo), "--briefing", _briefing(tmp_path), "--titulo", "T", "--autor", "A") == 2
+    erro = capsys.readouterr().err
+    assert erro.startswith("erro: ") and len(erro.strip().splitlines()) == 1
+
+
+def test_erro_de_argumento_e_uma_linha_em_portugues(tmp_path, capsys):
+    assert rodar("novo", str(tmp_path), "--briefing", "b.md", "--autor", "A") == 2
+    erro = capsys.readouterr().err
+    assert len(erro.strip().splitlines()) == 1
+    assert erro.startswith("erro de uso:") and "--titulo" in erro and "--help" in erro
+
+
+def test_subcomando_inexistente_tambem_e_uma_linha(capsys):
+    assert rodar("voar") == 2
+    erro = capsys.readouterr().err
+    assert len(erro.strip().splitlines()) == 1 and erro.startswith("erro de uso:")
+
+
+@pytest.mark.parametrize("conteudo", ["[]", "{}", '{"titulo": "T"}', "isto não é json",
+                                      '{"titulo": "T", "autor": "A", "idioma": "pt", "estilo": "e", '
+                                      '"formato": "celular", "briefing": "", "capitulos": [1]}'])
+def test_livro_json_malformado_sai_com_2_numa_linha(tmp_path, capsys, conteudo):
+    (tmp_path / "livro.json").write_text(conteudo, encoding="utf-8")
+    assert rodar("status", str(tmp_path)) == 2
+    erro = capsys.readouterr().err
+    assert erro.startswith("erro: ") and "livro.json" in erro and len(erro.strip().splitlines()) == 1
+
+
+def test_novo_nao_sobrescreve_um_livro(livro_em_tmp):
     antes = (livro_em_tmp / "livro.json").read_bytes()
     assert rodar("novo", str(livro_em_tmp), "--briefing", _briefing(livro_em_tmp),
                  "--titulo", "Outro", "--autor", "A") == 2
@@ -167,7 +202,9 @@ def test_sumario_de_renomeia_no_lugar_e_mantem_o_texto(livro_em_tmp, capsys):
     assert livro.capitulos[0].prompt == "prompt de Um novo"
     assert not velho.exists()
     assert caminho_capitulo(livro.capitulos[0], livro_em_tmp).exists()
-    assert 'capítulo 1: título mudou de "Um" para "Um novo", texto mantido' in capsys.readouterr().out
+    saida = capsys.readouterr().out
+    assert 'capítulo 1: "Um" virou "Um novo" e o texto já escrito foi mantido sob o novo título' in saida
+    assert "arquivo removido: capitulos/01-um.md" in saida
 
 
 def test_sumario_de_com_capitulo_inserido_mantem_cada_texto_no_seu_titulo(livro_em_tmp):
@@ -202,16 +239,87 @@ def test_sumario_de_descartar_apaga_o_texto_e_o_arquivo(livro_em_tmp, capsys):
                  "--descartar") == 0
     assert not md.exists()
     assert [c.titulo for c in carregar(livro_em_tmp).capitulos] == ["Dois"]
-    assert "Um" in capsys.readouterr().out
+    assert 'texto descartado: capítulo 1 "Um"' in capsys.readouterr().out.splitlines()
 
 
-def test_sumario_de_nao_apaga_o_que_nao_e_arquivo_de_capitulo(livro_em_tmp):
-    estranho = livro_em_tmp / "capitulos" / "anotacoes.md"
-    estranho.write_text("minhas notas", encoding="utf-8")
+@pytest.mark.parametrize("titulos,args_extra", [
+    (("Um novo", "Dois"), []),            # renomeação
+    (("Dois",), ["--descartar"]),         # descarte
+])
+def test_sumario_de_so_apaga_arquivos_que_eram_capitulos_do_livro(livro_em_tmp, titulos, args_extra):
+    estranho = livro_em_tmp / "capitulos" / "10-ideias.md"
+    estranho.write_text("minhas ideias", encoding="utf-8")
+    anotacoes = livro_em_tmp / "capitulos" / "anotacoes.md"
+    anotacoes.write_text("notas", encoding="utf-8")
     fora = livro_em_tmp / "07-fora.md"
     fora.write_text("fora da pasta", encoding="utf-8")
-    assert rodar("sumario", str(livro_em_tmp), "--de", _arquivo_de_sumario(livro_em_tmp, "Um", "Dois")) == 0
-    assert estranho.exists() and fora.exists()
+    velho = caminho_capitulo(carregar(livro_em_tmp).capitulos[0], livro_em_tmp)
+    assert rodar("sumario", str(livro_em_tmp), "--de", _arquivo_de_sumario(livro_em_tmp, *titulos), *args_extra) == 0
+    assert estranho.read_text(encoding="utf-8") == "minhas ideias"
+    assert anotacoes.exists() and fora.exists()
+    assert not velho.exists()
+
+
+def test_sumario_de_cita_cada_arquivo_apagado(livro_em_tmp, capsys):
+    rodar("sumario", str(livro_em_tmp), "--de", _arquivo_de_sumario(livro_em_tmp, "Dois"), "--descartar")
+    assert "arquivo removido: capitulos/01-um.md" in capsys.readouterr().out.splitlines()
+
+
+def test_sumario_de_renomeacao_por_posicao_diz_o_que_aconteceu(livro_em_tmp, capsys):
+    livro = carregar(livro_em_tmp)
+    livro.capitulos[1].estado, livro.capitulos[1].texto = "pronto", "texto do dois"
+    salvar(livro, livro_em_tmp)
+    assert rodar("sumario", str(livro_em_tmp), "--de", _arquivo_de_sumario(livro_em_tmp, "C", "Dois")) == 0
+    novo = carregar(livro_em_tmp)
+    assert (novo.capitulos[0].titulo, novo.capitulos[0].estado) == ("C", "pronto")
+    assert novo.capitulos[0].texto == "# Um\n\nTexto do primeiro capítulo."
+    assert novo.capitulos[1].texto == "texto do dois"
+    linha = next(l for l in capsys.readouterr().out.splitlines() if l.startswith("capítulo 1:"))
+    assert '"Um"' in linha and '"C"' in linha and "--descartar" in linha
+
+
+def test_sumario_de_sem_marcador_sai_com_2_sem_alterar_nada(livro_em_tmp, capsys):
+    json_antes = (livro_em_tmp / "livro.json").read_bytes()
+    (livro_em_tmp / "s.md").write_text("só conversa, sem capítulo", encoding="utf-8")
+    assert rodar("sumario", str(livro_em_tmp), "--de", str(livro_em_tmp / "s.md")) == 2
+    assert (livro_em_tmp / "livro.json").read_bytes() == json_antes
+    assert "marcador" in capsys.readouterr().err
+
+
+def test_sumario_de_reordenado_leva_cada_texto_com_o_seu_titulo(livro_em_tmp):
+    livro = carregar(livro_em_tmp)
+    livro.capitulos[1].estado, livro.capitulos[1].texto = "pronto", "texto do dois"
+    salvar(livro, livro_em_tmp)
+    assert rodar("sumario", str(livro_em_tmp), "--de", _arquivo_de_sumario(livro_em_tmp, "Dois", "Um")) == 0
+    novo = carregar(livro_em_tmp)
+    assert [(c.titulo, c.texto) for c in novo.capitulos] == [
+        ("Dois", "texto do dois"), ("Um", "# Um\n\nTexto do primeiro capítulo.")]
+    assert sorted(p.name for p in (livro_em_tmp / "capitulos").iterdir()) == ["01-dois.md", "02-um.md"]
+
+
+def _livro_com_titulos_repetidos(pasta):
+    livro = _livro_de_exemplo()
+    livro.capitulos = [Capitulo(1, "X", "p", "pronto", texto="texto a"),
+                       Capitulo(2, "X", "p", "pronto", texto="texto b")]
+    salvar(livro, pasta)
+
+
+def test_sumario_de_titulos_repetidos_mantem_os_dois_textos_em_ordem(tmp_path):
+    _livro_com_titulos_repetidos(tmp_path)
+    assert rodar("sumario", str(tmp_path), "--de", _arquivo_de_sumario(tmp_path, "X", "X")) == 0
+    assert [c.texto for c in carregar(tmp_path).capitulos] == ["texto a", "texto b"]
+
+
+def test_sumario_de_titulo_repetido_que_some_e_recusado(tmp_path):
+    _livro_com_titulos_repetidos(tmp_path)
+    antes = (tmp_path / "livro.json").read_bytes()
+    assert rodar("sumario", str(tmp_path), "--de", _arquivo_de_sumario(tmp_path, "X")) == 2
+    assert (tmp_path / "livro.json").read_bytes() == antes
+    assert [c.texto for c in carregar(tmp_path).capitulos] == ["texto a", "texto b"]
+
+
+def test_sumario_descartar_sem_de_sai_com_2(livro_em_tmp):
+    assert rodar("sumario", str(livro_em_tmp), "--descartar") == 2
 
 
 # --- modelos ------------------------------------------------------------------------------
@@ -228,7 +336,7 @@ def test_modelos_sem_chave_diz_qual_variavel_definir(monkeypatch, capsys):
     assert "ARKENBOOK_CHAVE_OPENAI" in capsys.readouterr().err
 
 
-def test_provedor_desconhecido_sai_com_2_e_lista_os_validos(monkeypatch, capsys):
+def test_provedor_desconhecido_sai_com_2_e_lista_os_validos(capsys):
     assert rodar("modelos", "--provedor", "xpto") == 2
     assert "openai" in capsys.readouterr().err
 
@@ -309,7 +417,7 @@ def test_exportar_sem_pdf_sai_com_2(livro_em_tmp):
     assert rodar("exportar", str(livro_em_tmp)) == 2
 
 
-def test_exportar_sem_capitulo_pronto_sai_com_2(tmp_path, capsys):
+def test_exportar_sem_capitulo_pronto_sai_com_2(tmp_path):
     livro = _livro_de_exemplo()
     livro.capitulos[0].estado, livro.capitulos[0].texto = "pendente", ""
     salvar(livro, tmp_path)
@@ -328,3 +436,42 @@ def test_exportar_diz_as_paginas_e_aceita_impressao(livro_em_tmp, capsys):
                  "--nivel", "grande", "--impressao") == 0
     assert "páginas" in capsys.readouterr().out
     assert (livro_em_tmp / "livro.pdf").exists()
+
+
+def test_exportar_avisa_quantos_capitulos_ficaram_de_fora(livro_em_tmp, capsys):
+    assert rodar("exportar", str(livro_em_tmp), "--pdf") == 0
+    linhas = capsys.readouterr().out.splitlines()
+    assert "1 capítulo ficou de fora do PDF: não está pronto." in linhas
+    assert linhas.index("1 capítulo ficou de fora do PDF: não está pronto.") == 1   # logo após as páginas
+
+
+def test_exportar_sem_capitulos_de_fora_nao_avisa(tmp_path, capsys):
+    livro = _livro_de_exemplo()
+    livro.capitulos[1].estado, livro.capitulos[1].texto = "pronto", "texto do dois"
+    salvar(livro, tmp_path)
+    assert rodar("exportar", str(tmp_path), "--pdf") == 0
+    assert "de fora" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("conteudo", ["{}", "[]", '"texto"', "não é json"])
+def test_exportar_com_variacoes_json_invalido_sai_com_2(livro_em_tmp, tmp_path_factory, monkeypatch, capsys, conteudo):
+    estilos = tmp_path_factory.mktemp("estilos")
+    (estilos / "editorial-classico").mkdir()
+    (estilos / "editorial-classico" / "variacoes.json").write_text(conteudo, encoding="utf-8")
+    monkeypatch.setattr(arkenbook, "PASTA_DOS_ESTILOS", estilos)
+    assert rodar("exportar", str(livro_em_tmp), "--pdf") == 2
+    erro = capsys.readouterr().err
+    assert "variações" in erro and len(erro.strip().splitlines()) == 1
+    assert not (livro_em_tmp / "livro.pdf").exists()
+
+
+def test_exportar_com_arquivo_de_estilo_faltando_sai_com_2(livro_em_tmp, tmp_path_factory, monkeypatch, capsys):
+    estilos = tmp_path_factory.mktemp("estilos")
+    (estilos / "editorial-classico").mkdir()
+    (estilos / "editorial-classico" / "variacoes.json").write_text(
+        (arkenbook.PASTA_DOS_ESTILOS / "editorial-classico" / "variacoes.json").read_text(encoding="utf-8"),
+        encoding="utf-8")
+    monkeypatch.setattr(arkenbook, "PASTA_DOS_ESTILOS", estilos)   # sem base.css nem familia.css
+    assert rodar("exportar", str(livro_em_tmp), "--pdf") == 2
+    erro = capsys.readouterr().err
+    assert erro.startswith("erro: ") and len(erro.strip().splitlines()) == 1

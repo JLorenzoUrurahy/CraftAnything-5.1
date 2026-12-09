@@ -8,7 +8,6 @@ ambiente. Só biblioteca padrão.
 """
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -26,8 +25,6 @@ from montar_html import FORMATOS, NIVEIS, montar  # noqa: E402
 
 PASTA_DOS_ESTILOS = PASTA_DOS_SCRIPTS.parent / "estilos"
 IDIOMAS = ("pt", "en", "es")
-# arquivo de capítulo, como `livro.caminho_capitulo` o nomeia: NN-slug.md
-ARQUIVO_DE_CAPITULO = re.compile(r"\d{2,}-[a-z0-9-]*\.md")
 
 
 class ErroDeUso(Exception):
@@ -56,7 +53,9 @@ def _carregar_livro(pasta: str):
         raise ErroDeUso(f"não há livro.json em {pasta}; crie o livro com o subcomando novo")
     try:
         return carregar(Path(pasta))
-    except (OSError, ValueError, TypeError, KeyError) as erro:
+    except OSError:
+        raise   # o main explica: pasta sem permissão, arquivo que sumiu, etc.
+    except Exception as erro:   # JSON inválido ou fora do formato esperado, seja qual for o tipo do erro
         raise ErroDeUso(f"o livro.json de {pasta} está ilegível ({erro.__class__.__name__})") from None
 
 
@@ -134,12 +133,14 @@ def _casar(antigos: list[Capitulo], novos: list[tuple[str, str]]):
     return par, renomeados
 
 
-def _apagar_arquivos_orfaos(livro: Livro, pasta: Path) -> None:
-    """Remove de capitulos/ os arquivos de capítulo que nenhum capítulo atual com texto usa."""
+def _apagar_arquivos_substituidos(livro: Livro, pasta: Path, caminhos_antigos: list[Path]) -> None:
+    """Remove só os arquivos que eram de um capítulo antigo e que nenhum capítulo atual com texto
+    usa. Qualquer outro arquivo, mesmo em capitulos/, não é do livro e nunca é tocado."""
     em_uso = {caminho_capitulo(c, pasta) for c in livro.capitulos if c.texto}
-    for arquivo in (pasta / "capitulos").glob("*.md"):
-        if ARQUIVO_DE_CAPITULO.fullmatch(arquivo.name) and arquivo not in em_uso:
+    for arquivo in caminhos_antigos:
+        if arquivo.is_file() and arquivo not in em_uso:
             arquivo.unlink()
+            print(f"arquivo removido: {arquivo.relative_to(pasta).as_posix()}")
 
 
 def _trocar_sumario(pasta: Path, livro: Livro, arquivo: str, descartar: bool) -> int:
@@ -150,6 +151,7 @@ def _trocar_sumario(pasta: Path, livro: Livro, arquivo: str, descartar: bool) ->
         raise ErroDeUso(f"nenhum marcador de capítulo em {arquivo}; a lista de capítulos não foi alterada")
 
     antigos = livro.capitulos
+    caminhos_antigos = [caminho_capitulo(c, pasta) for c in antigos]   # os únicos arquivos que podem sair
     par, renomeados = _casar(antigos, novos)
     perdidos = [c for c, j in zip(antigos, par) if j is None and c.texto]
     if perdidos and not descartar:
@@ -163,16 +165,18 @@ def _trocar_sumario(pasta: Path, livro: Livro, arquivo: str, descartar: bool) ->
             capitulos[j].estado, capitulos[j].texto, capitulos[j].erro = antigo.estado, antigo.texto, antigo.erro
     livro.capitulos = capitulos
     salvar(livro, pasta)
-    _apagar_arquivos_orfaos(livro, pasta)
 
     if marcadores and texto[:marcadores.start()].strip():
         print(f"O texto antes do primeiro marcador de {arquivo} foi ignorado.")
     for i in renomeados:
         if antigos[i].texto:
-            print(f'capítulo {antigos[i].numero}: título mudou de "{antigos[i].titulo}" '
-                  f'para "{novos[par[i]][0]}", texto mantido')
+            print(f'capítulo {antigos[i].numero}: "{antigos[i].titulo}" virou "{novos[par[i]][0]}" e o texto '
+                  f'já escrito foi mantido sob o novo título. Se "{novos[par[i]][0]}" é um capítulo novo e '
+                  f'não o mesmo com outro nome, tire-o do arquivo e rode de novo com --descartar (isso apaga '
+                  f'o texto); depois rode mais uma vez com ele no arquivo.')
     for capitulo in perdidos:
         print(f'texto descartado: capítulo {capitulo.numero} "{capitulo.titulo}"')
+    _apagar_arquivos_substituidos(livro, pasta, caminhos_antigos)
     print(f"{_plural(len(capitulos), 'capítulo', 'capítulos')} no sumário.")
     return 0
 
@@ -269,9 +273,12 @@ def comando_exportar(args) -> int:
 
     arquivo = PASTA_DOS_ESTILOS / livro.estilo / "variacoes.json"
     try:
-        variacoes = list(json.loads(arquivo.read_text(encoding="utf-8")))
+        dados = json.loads(arquivo.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        raise ErroDeUso(f"não achei as variações do estilo {livro.estilo}") from None
+        dados = None
+    if not isinstance(dados, dict) or not dados:
+        raise ErroDeUso(f"as variações do estilo {livro.estilo} estão ausentes ou ilegíveis ({arquivo})")
+    variacoes = list(dados)
     variacao = args.variacao or variacoes[0]
     if variacao not in variacoes:
         raise ErroDeUso(f"variação desconhecida: {variacao} (use {', '.join(variacoes)})")
@@ -289,6 +296,10 @@ def comando_exportar(args) -> int:
         print(f"erro: {falha}", file=sys.stderr)
         return 1
     print(f"{destino}: {_plural(paginas, 'página', 'páginas')}.")
+    de_fora = sum(1 for c in livro.capitulos if c.estado != "pronto")
+    if de_fora:
+        print(f"{_plural(de_fora, 'capítulo ficou', 'capítulos ficaram')} de fora do PDF: "
+              f"{'não está pronto' if de_fora == 1 else 'não estão prontos'}.")
     aviso = aviso_de_medianiz(livro.formato, paginas, args.nivel)
     if aviso:
         print(aviso)
@@ -297,8 +308,16 @@ def comando_exportar(args) -> int:
 
 # --- argumentos ---------------------------------------------------------------------------
 
+class _Parser(argparse.ArgumentParser):
+    """Erro de uso em uma linha, em português, sem despejar o texto de uso."""
+
+    def error(self, message):
+        print(f"erro de uso: {' '.join(message.split())} (veja {self.prog} --help)", file=sys.stderr)
+        sys.exit(2)
+
+
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="arkenbook", description="Escreve um livro capítulo a capítulo e imprime em PDF.")
+    parser = _Parser(prog="arkenbook", description="Escreve um livro capítulo a capítulo e imprime em PDF.")
     sub = parser.add_subparsers(dest="comando", required=True)
 
     novo = sub.add_parser("novo", help="cria o livro a partir de um arquivo de briefing")
@@ -347,6 +366,10 @@ def main(argv=None) -> int:
         return args.funcao(args)
     except ErroDeUso as erro:
         print(f"erro: {erro}", file=sys.stderr)
+        return 2
+    except OSError as erro:   # problema do ambiente do usuário (permissão, pasta que é arquivo, disco)
+        onde = f" ({erro.filename})" if erro.filename else ""
+        print(f"erro: {erro.strerror or 'falha ao ler ou gravar um arquivo'}{onde}", file=sys.stderr)
         return 2
 
 

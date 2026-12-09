@@ -69,14 +69,14 @@ python3 -I scripts/arkenbook.py exportar ~/livros/bolos --pdf --variacao marfim 
 ```
 
 - `--provedor` é `openai`, `anthropic` ou `google`. O `<modelo>` é um dos nomes que `modelos` listou; mostre a lista ao usuário e deixe-o escolher.
-- `sumario --de ARQ` usa o mesmo formato de marcador do briefing (o texto antes do primeiro marcador é ignorado). Casa os capítulos pelo título: o texto já escrito acompanha o título, e um capítulo renomeado na mesma posição mantém o texto. Um arquivo sem nenhum marcador é recusado (código 2). Se o novo sumário apagaria texto já escrito, o comando recusa e nomeia os capítulos; `--descartar` aceita a perda (confirme com o usuário antes).
-- `exportar` exige `--pdf` e ao menos um capítulo `pronto`. `--variacao` é a paleta e as fontes do estilo (padrão: a primeira); `--nivel` é o tamanho da letra: `pequeno`, `medio` ou `grande`. Ao fim, diz o número de páginas.
+- `sumario --de ARQ` usa o mesmo formato de marcador do briefing (o texto antes do primeiro marcador é ignorado). Casa os capítulos pelo título: o texto já escrito acompanha o título, e um capítulo renomeado na mesma posição mantém o texto. Para cada renomeação com texto o comando imprime uma linha `capítulo N: "A" virou "C"…`: leia cada uma ao usuário e confirme que é uma renomeação e não a troca por um capítulo novo. O comando apaga os arquivos dos capítulos antigos que substituiu e lista cada um (`arquivo removido: …`); nunca toca em outro arquivo. Um arquivo sem nenhum marcador é recusado (código 2). Se o novo sumário apagaria texto já escrito, o comando recusa e nomeia os capítulos; `--descartar` aceita a perda (confirme com o usuário antes).
+- `exportar` exige `--pdf` e ao menos um capítulo `pronto`. `--variacao` é a paleta e as fontes do estilo (padrão: a primeira); `--nivel` é o tamanho da letra: `pequeno`, `medio` ou `grande`. Ao fim, diz o número de páginas e, se algum capítulo não estava `pronto`, quantos ficaram de fora do PDF: repasse essa linha ao usuário.
 
 **Códigos de saída:** `0` deu certo; `2` erro de uso (argumento, arquivo ou pasta errados, chave ausente, provedor, estilo, formato, variação ou nível desconhecidos, livro sem capítulos, nada a exportar); `1` falha do provedor ou da impressão. Em `1` a mensagem do provedor aparece, sem a chave.
 
 ## Retomada
 
-Rodar `escrever` de novo continua de onde parou: não reescreve nada que esteja `pronto` (já foi pago) e tenta outra vez o capítulo em `erro`. Após uma queda, um limite de uso ou uma chave que expirou, basta corrigir a causa e repetir o mesmo comando.
+Rodar `escrever` de novo continua de onde parou: não reescreve nada que esteja `pronto` (já foi pago) e tenta outra vez o capítulo em `erro`. Se todos já estão prontos, sai com `0` e não escreve nada. Após uma queda, um limite de uso ou uma chave que expirou, basta corrigir a causa e repetir o mesmo comando.
 
 ## Impressão
 
@@ -84,4 +84,4 @@ Rodar `escrever` de novo continua de onde parou: não reescreve nada que esteja 
 
 - capítulos podem abrir em página esquerda;
 - não há título corrente no alto da página;
-- acima de 300 páginas a margem interna fica abaixo do que a KDP pede nos níveis `medio` e `grande`; em `pequeno` ela é um pouco maior (cerca de 15,7 a 16,1 mm). A fonte de verdade é o aviso que o `exportar` imprime.
+- acima de 300 páginas a margem interna fica abaixo do que a KDP pede (a depender do formato e do nível de letra); o que vale é o aviso que o `exportar` imprime.
