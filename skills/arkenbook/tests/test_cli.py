@@ -275,6 +275,17 @@ def test_escrever_sem_capitulos_manda_rodar_o_sumario(tmp_path, monkeypatch, cap
     assert "sumario" in capsys.readouterr().err
 
 
+def test_escrever_com_tudo_pronto_sai_com_0_sem_chamar_o_provedor(tmp_path, monkeypatch, capsys):
+    livro = _livro_de_exemplo()
+    livro.capitulos[1].estado, livro.capitulos[1].texto = "pronto", "texto do dois"
+    salvar(livro, tmp_path)
+    falso = ProvedorFalso()
+    monkeypatch.setattr(provedores, "criar", lambda nome: falso)
+    assert rodar("escrever", str(tmp_path), "--provedor", "openai", "--modelo", "m") == 0
+    assert falso.chamadas == []
+    assert "nada foi escrito" in capsys.readouterr().out
+
+
 def test_escrever_sem_livro_na_pasta_sai_com_2(tmp_path, capsys):
     assert rodar("escrever", str(tmp_path), "--provedor", "openai", "--modelo", "m") == 2
     assert "livro.json" in capsys.readouterr().err

@@ -214,7 +214,8 @@ def comando_escrever(args) -> int:
     if not livro.capitulos:
         raise ErroDeUso("o livro não tem capítulos; rode sumario PASTA --de ARQ")
     if all(c.estado == "pronto" for c in livro.capitulos):
-        raise ErroDeUso("todos os capítulos já estão prontos; nada a escrever")
+        print(f"Os {len(livro.capitulos)} capítulos já estão prontos; nada foi escrito.")
+        return 0
 
     def ao_progredir(numero: int, total: int, estado: str) -> None:
         if estado == "pronto":

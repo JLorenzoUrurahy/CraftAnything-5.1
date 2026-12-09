@@ -69,10 +69,10 @@ python3 -I scripts/arkenbook.py exportar ~/livros/bolos --pdf --variacao marfim 
 ```
 
 - `--provedor` é `openai`, `anthropic` ou `google`. O `<modelo>` é um dos nomes que `modelos` listou; mostre a lista ao usuário e deixe-o escolher.
-- `sumario --de ARQ` usa o mesmo formato de marcador do briefing (o texto antes do primeiro marcador é ignorado). Casa os capítulos pelo título: o texto já escrito acompanha o título, e um capítulo renomeado na mesma posição mantém o texto. Se o novo sumário apagaria texto já escrito, o comando recusa e nomeia os capítulos; `--descartar` aceita a perda (confirme com o usuário antes).
+- `sumario --de ARQ` usa o mesmo formato de marcador do briefing (o texto antes do primeiro marcador é ignorado). Casa os capítulos pelo título: o texto já escrito acompanha o título, e um capítulo renomeado na mesma posição mantém o texto. Um arquivo sem nenhum marcador é recusado (código 2). Se o novo sumário apagaria texto já escrito, o comando recusa e nomeia os capítulos; `--descartar` aceita a perda (confirme com o usuário antes).
 - `exportar` exige `--pdf` e ao menos um capítulo `pronto`. `--variacao` é a paleta e as fontes do estilo (padrão: a primeira); `--nivel` é o tamanho da letra: `pequeno`, `medio` ou `grande`. Ao fim, diz o número de páginas.
 
-**Códigos de saída:** `0` deu certo; `2` erro de uso (argumento, arquivo ou pasta errados, chave ausente, provedor, estilo, formato, variação ou nível desconhecidos, nada a escrever ou a exportar); `1` falha do provedor ou da impressão. Em `1` a mensagem do provedor aparece, sem a chave.
+**Códigos de saída:** `0` deu certo; `2` erro de uso (argumento, arquivo ou pasta errados, chave ausente, provedor, estilo, formato, variação ou nível desconhecidos, livro sem capítulos, nada a exportar); `1` falha do provedor ou da impressão. Em `1` a mensagem do provedor aparece, sem a chave.
 
 ## Retomada
 
@@ -80,8 +80,8 @@ Rodar `escrever` de novo continua de onde parou: não reescreve nada que esteja 
 
 ## Impressão
 
-`--impressao` serve para gráfica ou Amazon KDP: página branca e texto escuro, sem tinta de fundo, porque não há sangria. Use com `--formato 6x9` ou `a5`, que são os tamanhos de brochura da KDP. Depois de imprimir, se a margem interna (medianiz) for menor do que a KDP exige para aquele número de páginas, o comando escreve um aviso com os dois valores; repasse ao usuário. Limites honestos:
+`--impressao` serve para gráfica ou Amazon KDP: página branca e texto escuro, sem tinta de fundo, porque não há sangria. O formato é fixado no `novo`: o livro precisa ter sido criado em `6x9` ou `a5`, os tamanhos de brochura da KDP. Depois de imprimir, se a margem interna (medianiz) for menor do que a KDP exige para aquele número de páginas, o comando escreve um aviso com os dois valores; repasse ao usuário. Limites honestos:
 
 - capítulos podem abrir em página esquerda;
 - não há título corrente no alto da página;
-- acima de 300 páginas a margem interna fica abaixo do que a KDP pede.
+- acima de 300 páginas a margem interna fica abaixo do que a KDP pede nos níveis `medio` e `grande`; em `pequeno` ela é um pouco maior (cerca de 15,7 a 16,1 mm). A fonte de verdade é o aviso que o `exportar` imprime.
