@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Linha de comando do ArkenBook: novo, sumario, modelos, escrever, status, verificar, exportar.
 
-Códigos de saída: 0 deu certo; 3 o verificar achou algo a conferir; 2 erro de uso (argumento,
-arquivo, pasta, chave, opção desconhecida, nada a fazer); 1 falha do provedor ou da impressão. A saída normal vai para
-o stdout e cada erro para o stderr, em uma linha. Nunca imprime o valor de uma variável de
-ambiente. Só biblioteca padrão.
+Códigos de saída: 0 deu certo; 3 o verificar achou algo a conferir ou não pôde conferir tudo;
+2 erro de uso (argumento, arquivo, pasta, chave, opção desconhecida, nada a fazer); 1 falha do
+provedor ou da impressão. A saída normal vai para o stdout e cada erro para o stderr, em uma
+linha. Nunca imprime o valor de uma variável de ambiente. Só biblioteca padrão.
 """
 import argparse
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 # `python3 -I` não põe a pasta do script no sys.path: os módulos irmãos entram por aqui.
@@ -18,7 +19,7 @@ if str(PASTA_DOS_SCRIPTS) not in sys.path:
 
 import briefing  # noqa: E402
 import provedores  # noqa: E402
-from continuidade import ler_continuidade  # noqa: E402
+from continuidade import ARQUIVO_CONTINUIDADE, Ficha, ler_continuidade  # noqa: E402
 from escrever import ARQUIVO_AVISOS, escrever_livro  # noqa: E402
 from imprimir import FalhaNaImpressao, aviso_de_medianiz, contar_paginas, imprimir_pdf  # noqa: E402
 from livro import Capitulo, Livro, carregar, caminho_capitulo, salvar  # noqa: E402
@@ -264,6 +265,7 @@ def comando_status(args) -> int:
 # --- verificar ----------------------------------------------------------------------------
 
 CODIGO_COM_ACHADOS = 3
+TETO_DO_TEXTO_NA_TELA = 200   # texto escrito por modelo nunca passa disso numa linha
 
 _FRASES_DOS_ACHADOS = {
     "nome-fora-da-ficha": 'o nome "{}" não está na ficha: confira se é um personagem ou lugar novo, '
@@ -276,7 +278,8 @@ _FRASES_DOS_ACHADOS = {
 
 def _frase_do_achado(achado) -> str:
     modelo = _FRASES_DOS_ACHADOS.get(achado.tipo)
-    return modelo.format(achado.detalhe) if modelo else achado.detalhe
+    detalhe = _limpar(achado.detalhe)
+    return modelo.format(detalhe) if modelo else detalhe
 
 
 def _linhas_de_avisos(pasta: str) -> list[str]:
@@ -287,26 +290,71 @@ def _linhas_de_avisos(pasta: str) -> list[str]:
     return [linha for linha in texto.splitlines() if linha.strip()]
 
 
-def comando_verificar(args) -> int:
-    livro = _carregar_livro(args.pasta)
-    ficha, resumo = ler_continuidade(Path(args.pasta))
-    achados = verificar(livro, ficha, resumo)
-    if achados:
-        print(f"{_plural(len(achados), 'ponto a conferir', 'pontos a conferir')}:")
-        capitulo_atual = None
-        for achado in achados:
-            if achado.capitulo != capitulo_atual:
-                capitulo_atual = achado.capitulo
-                print("O livro inteiro:" if capitulo_atual == 0 else f"Capítulo {capitulo_atual}:")
-            print(f"  - {_frase_do_achado(achado)}")
-    else:
-        print("O livro passou na verificação: nenhum ponto a conferir.")
-    avisos = _linhas_de_avisos(args.pasta)
+def _limpar(texto: str) -> str:
+    """Texto escrito por modelo, seguro para o terminal: uma linha, sem caracteres de controle
+    ou de formatação (ESC, inversão de direção), no máximo TETO_DO_TEXTO_NA_TELA caracteres."""
+    limpo = " ".join(texto.split())
+    limpo = "".join(c for c in limpo if unicodedata.category(c) not in ("Cc", "Cf"))
+    if len(limpo) > TETO_DO_TEXTO_NA_TELA:
+        limpo = limpo[:TETO_DO_TEXTO_NA_TELA - 1] + "…"
+    return limpo
+
+
+def _continuidade_legivel(pasta: str) -> str | None:
+    """None se continuidade.json existe e tem a forma que ler_continuidade aceita; senão, o motivo."""
+    try:
+        dados = json.loads((Path(pasta) / ARQUIVO_CONTINUIDADE).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return "não existe"
+    except (OSError, ValueError, RecursionError):
+        return "está ilegível"
+    if not (isinstance(dados, dict) and isinstance(dados.get("ficha"), dict)
+            and isinstance(dados.get("resumo"), str)):
+        return "está ilegível"
+    return None
+
+
+def _imprimir_achados(achados) -> None:
+    print(f"{_plural(len(achados), 'ponto a conferir', 'pontos a conferir')}:")
+    capitulo_atual = None
+    for achado in achados:
+        if achado.capitulo != capitulo_atual:
+            capitulo_atual = achado.capitulo
+            print("O livro inteiro:" if capitulo_atual == 0 else f"Capítulo {capitulo_atual}:")
+        print(f"  - {_frase_do_achado(achado)}")
+
+
+def _imprimir_avisos(pasta: str) -> None:
+    avisos = _linhas_de_avisos(pasta)
     if avisos:
         print(f"{ARQUIVO_AVISOS}: {_plural(len(avisos), 'atualização falhou', 'atualizações falharam')} "
               "ao escrever (resumo ou ficha):")
         for linha in avisos:
-            print(f"  {linha}")
+            print(f"  {_limpar(linha)}")
+
+
+def comando_verificar(args) -> int:
+    livro = _carregar_livro(args.pasta)
+    problema = _continuidade_legivel(args.pasta)
+    if problema == "não existe" and not any(c.estado == "pronto" for c in livro.capitulos):
+        print("Nada a verificar ainda: nenhum capítulo está pronto.")
+        _imprimir_avisos(args.pasta)
+        return 0
+    if problema:
+        print(f"O arquivo {ARQUIVO_CONTINUIDADE} {problema}: sem ele não dá para conferir nomes, "
+              "termos, pendências nem o resumo; só o tamanho dos capítulos foi conferido.")
+        achados = [a for a in verificar(livro, Ficha()) if a.tipo == "tamanho-fora-do-alvo"]
+        if achados:
+            _imprimir_achados(achados)
+        _imprimir_avisos(args.pasta)
+        return CODIGO_COM_ACHADOS   # o livro não pôde ser verificado por inteiro
+    ficha, resumo = ler_continuidade(Path(args.pasta))
+    achados = verificar(livro, ficha, resumo)
+    if achados:
+        _imprimir_achados(achados)
+    else:
+        print("O livro passou na verificação: nenhum ponto a conferir.")
+    _imprimir_avisos(args.pasta)
     return CODIGO_COM_ACHADOS if achados else 0
 
 

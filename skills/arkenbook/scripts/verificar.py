@@ -33,7 +33,9 @@ TIPOS = ("nome-fora-da-ficha", "termo-grafado-diferente", "pendencia-aberta",
 
 _PALAVRA = re.compile(r"[^\W_]+")
 _LIGA_NOME = re.compile(r"[ \t ]+|-")
-_LIGA_TERMO = re.compile(r"[ \t ]+|[-'’]")
+_LIGA_TERMO = re.compile(r"[ \t\u00a0'’-]+")   # o que pode separar as palavras de um termo
+# chave que entra na regra E: palavras ligadas só por espaço, hífen ou apóstrofo
+_CHAVE_DE_TERMO = re.compile(r"[^\W_]+(?:[ \t\u00a0'’-]+[^\W_]+)*")
 
 
 @dataclass(frozen=True)
@@ -113,6 +115,9 @@ def _nomes_fora_da_ficha(livro: Livro, ficha: Ficha, capitulos: list) -> list[Ac
     # abre frase (dias da semana, meses, gentílicos e títulos em inglês, substantivos em
     # alemão, palavras em caixa alta de ênfase, uma frase que continua depois de uma
     # abreviatura com ponto). Só enxerga o que está na ficha, no título e no autor do livro.
+    # Também deixa passar nomes: depois de uma abreviatura como "Sr." ou "Dr." a palavra
+    # seguinte conta como começo de frase e nunca é conferida ("Sr. Teodósio"), e a própria
+    # abreviatura ("Sr") é reportada como se fosse um nome.
     conhecidas = set(_palavras_de(" ".join([*_chaves_da_ficha(ficha), livro.titulo, livro.autor])))
     vistos: set[tuple[str, ...]] = set()
     achados = []
@@ -128,14 +133,18 @@ def _nomes_fora_da_ficha(livro: Livro, ficha: Ficha, capitulos: list) -> list[Ac
 # --- termo-grafado-diferente ----------------------------------------------------------------
 
 def _primeira_minuscula(texto: str) -> str:
+    """Para comparar grafias: a caixa da primeira letra e o tipo de apóstrofo não contam."""
+    texto = texto.replace("’", "'")
     return texto[:1].lower() + texto[1:]
 
 
 def _termos_grafados_diferente(ficha: Ficha, capitulos: list) -> list[Achado]:
     por_forma: dict[tuple[str, ...], list[str]] = {}
     for chave in _chaves_da_ficha(ficha):
+        if not _CHAVE_DE_TERMO.fullmatch(chave.strip()):
+            continue   # pontuação, símbolo ou chave vazia: a regra E não sabe comparar
         palavras = tuple(_palavras_de(chave))
-        if 0 < len(palavras) <= MAXIMO_DE_PALAVRAS_DO_TERMO:
+        if len(palavras) <= MAXIMO_DE_PALAVRAS_DO_TERMO:
             por_forma.setdefault(palavras, []).append(chave)
     if not por_forma:
         return []

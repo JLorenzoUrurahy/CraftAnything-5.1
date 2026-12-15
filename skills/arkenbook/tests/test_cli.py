@@ -465,6 +465,68 @@ def test_verificar_sem_livro_sai_com_2(tmp_path, capsys):
     assert "livro.json" in capsys.readouterr().err
 
 
+def _tres_capitulos_um_curto(pasta):
+    longo = " ".join(["palavra"] * 100)
+    capitulos = [Capitulo(1, "Um", "p", "pronto", "Marina " + longo),
+                 Capitulo(2, "Dois", "p", "pronto", "Marina " + longo),
+                 Capitulo(3, "Tres", "p", "pronto", "Marina curto")]
+    salvar(Livro("Livro", "Autora", "pt", "editorial-classico", "celular", "b", capitulos), pasta)
+
+
+def test_verificar_sem_continuidade_json_nao_acusa_a_ficha_vazia(tmp_path, capsys):
+    _tres_capitulos_um_curto(tmp_path)
+    assert rodar("verificar", str(tmp_path)) == 3
+    saida = capsys.readouterr().out
+    assert "continuidade.json não existe" in saida and "não dá para conferir" in saida
+    assert "o nome" not in saida and "resumo tem" not in saida
+    assert "Capítulo 3:" in saida and "fora do tamanho" in saida   # o que não depende da ficha
+
+
+@pytest.mark.parametrize("conteudo", ["{quebrado", "[1, 2]", '{"ficha": 3, "resumo": ""}'])
+def test_verificar_com_continuidade_ilegivel_diz_isso_e_sai_com_3(tmp_path, capsys, conteudo):
+    _tres_capitulos_um_curto(tmp_path)
+    (tmp_path / "continuidade.json").write_text(conteudo, encoding="utf-8")
+    assert rodar("verificar", str(tmp_path)) == 3
+    saida = capsys.readouterr().out
+    assert "continuidade.json está ilegível" in saida and "o nome" not in saida
+
+
+def test_verificar_livro_sem_capitulo_pronto_e_sem_arquivo_nao_tem_o_que_reclamar(livro_em_tmp, capsys):
+    livro = carregar(livro_em_tmp)
+    livro.capitulos[0].estado = "pendente"
+    salvar(livro, livro_em_tmp)
+    assert rodar("verificar", str(livro_em_tmp)) == 0
+    assert "Nada a verificar ainda" in capsys.readouterr().out
+
+
+def test_verificar_limpa_o_texto_do_modelo_antes_de_imprimir(tmp_path, capsys):
+    _livro_para_verificar(tmp_path, ["Marina olhou o mar."],
+                          Ficha(personagens={"Marina": "x"}, pendencias=["fio\x1b[31m solto\ne\u202eperigoso"]))
+    assert rodar("verificar", str(tmp_path)) == 3
+    saida = capsys.readouterr().out
+    assert "\x1b" not in saida and "\u202e" not in saida
+    assert "  - o livro acabou e esta pendência não foi fechada: fio[31m solto eperigoso" in saida.splitlines()
+
+
+def test_verificar_corta_texto_de_modelo_muito_longo(tmp_path, capsys):
+    _livro_para_verificar(tmp_path, ["Marina olhou o mar."],
+                          Ficha(personagens={"Marina": "x"}, pendencias=["longa " * 1000]))
+    assert rodar("verificar", str(tmp_path)) == 3
+    linha = next(l for l in capsys.readouterr().out.splitlines() if "não foi fechada" in l)
+    detalhe = linha.split("não foi fechada: ", 1)[1]
+    assert len(detalhe) == arkenbook.TETO_DO_TEXTO_NA_TELA and detalhe.endswith("…")
+
+
+def test_verificar_limpa_as_linhas_do_avisos_log(tmp_path, capsys):
+    _livro_para_verificar(tmp_path, ["Marina olhou o mar."], Ficha(personagens={"Marina": "x"}))
+    (tmp_path / "avisos.log").write_text("capítulo 1: falhou\x1b[2J\x07 fim\n" + "y" * 5000 + "\n",
+                                         encoding="utf-8")
+    assert rodar("verificar", str(tmp_path)) == 0
+    saida = capsys.readouterr().out
+    assert "\x1b" not in saida and "\x07" not in saida and "capítulo 1: falhou[2J fim" in saida
+    assert "y" * 300 not in saida
+
+
 # --- exportar -----------------------------------------------------------------------------
 
 def test_exportar_sem_pdf_sai_com_2(livro_em_tmp):

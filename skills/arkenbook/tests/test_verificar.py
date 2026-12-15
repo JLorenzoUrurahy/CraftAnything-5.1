@@ -304,6 +304,39 @@ def test_termo_nao_casa_atravessando_pontuacao_ou_linha():
     assert _tipos(verificar(livro, Ficha(termos={"Vale-Cinza": "x"})), "termo-grafado-diferente") == []
 
 
+@pytest.mark.parametrize("chave, texto", [
+    ("Marina (capitã)", "Marina, capitã, chegou. Marina capitã também."),
+    ("C++", "Ele escreveu em C e em C++."),
+    ("[x]", "Marque o x e depois [x]."),
+    ("Dr. Silva", "O Dr. Silva chegou; o Dr Silva não; o dr. silva sim."),
+])
+def test_chave_com_pontuacao_fica_fora_da_regra_de_grafia(chave, texto):
+    achados = verificar(_livro_com(texto), Ficha(termos={chave: "x"}))
+    assert _tipos(achados, "termo-grafado-diferente") == []
+
+
+def test_chave_com_pontuacao_ainda_alimenta_os_nomes_conhecidos():
+    livro = _livro_com("Ela encontrou Silva.")
+    assert _tipos(verificar(livro, Ficha(termos={"Dr. Silva": "x"})), "nome-fora-da-ficha") == []
+
+
+def test_apostrofo_reto_e_tipografico_sao_o_mesmo_caractere():
+    livro = _livro_com("Ela viu d\u2019Ávila e depois d'Ávila.")
+    for chave in ("d'Ávila", "d\u2019Ávila"):
+        assert _tipos(verificar(livro, Ficha(personagens={chave: "x"})), "termo-grafado-diferente") == []
+
+
+def test_virgula_entre_as_palavras_do_texto_nao_e_candidata_a_termo():
+    livro = _livro_com("Fim do Vale, Cinza, disse ele. Vale. Cinza.")
+    assert _tipos(verificar(livro, Ficha(termos={"Vale-Cinza": "x"})), "termo-grafado-diferente") == []
+
+
+def test_espaco_no_lugar_do_hifen_continua_sendo_achado():
+    livro = _livro_com("Atravessaram o Vale Cinza.")
+    achados = _tipos(verificar(livro, Ficha(termos={"Vale-Cinza": "x"})), "termo-grafado-diferente")
+    assert len(achados) == 1
+
+
 # --- pendencia-aberta ---------------------------------------------------------------------
 
 def test_pendencia_cada_uma_vira_um_achado_no_ultimo_capitulo(livro_bom, ficha_do_livro_bom):
@@ -335,6 +368,20 @@ def test_tamanho_usa_a_mediana_e_o_corte_de_70_e_130_por_cento():
     achados = _tipos(verificar(livro, Ficha()), "tamanho-fora-do-alvo")
     assert [a.capitulo for a in achados] == [4, 5]
     assert "69" in achados[0].detalhe and "100" in achados[0].detalhe
+
+
+def test_alvo_e_a_mediana_e_nao_a_media():
+    # mediana 100, média 130,7: o capítulo 6 (135) está fora da mediana e dentro da média,
+    # o capítulo 7 (80) está dentro da mediana e fora da média
+    livro = _livro_de_tamanhos(100, 100, 100, 100, 300, 135, 80)
+    achados = _tipos(verificar(livro, Ficha()), "tamanho-fora-do-alvo")
+    assert [a.capitulo for a in achados] == [5, 6]
+    assert "alvo é 100" in achados[0].detalhe
+
+
+def test_capitulo_pronto_sem_texto_ou_so_com_espacos_nao_conta_nem_e_reportado():
+    livro = _livro_com(*[" ".join(["palavra"] * 100)] * 3, "", "  \n\t ")
+    assert verificar(livro, Ficha()) == []
 
 
 def test_menos_de_tres_capitulos_nao_gera_achado_de_tamanho():
