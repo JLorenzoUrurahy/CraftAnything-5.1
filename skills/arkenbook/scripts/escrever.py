@@ -23,7 +23,7 @@ ARQUIVO_AVISOS = "avisos.log"
 
 
 def _avisar(pasta: Path, numero: int, aviso: str) -> None:
-    """Anota um aviso numa linha de avisos.log. Só para diagnóstico: nada lê de volta."""
+    """Anota um aviso numa linha de avisos.log. Só para diagnóstico: o subcomando verificar mostra as linhas."""
     linha = " ".join(aviso.split())
     with (Path(pasta) / ARQUIVO_AVISOS).open("a", encoding="utf-8") as arquivo:
         arquivo.write(f"capítulo {numero}: {linha}\n")
