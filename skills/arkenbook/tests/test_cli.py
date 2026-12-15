@@ -431,12 +431,54 @@ def test_verificar_com_achado_sai_com_3_e_agrupa_por_capitulo(tmp_path, capsys):
     assert rodar("verificar", str(tmp_path)) == 3
     saida = capsys.readouterr().out
     linhas = saida.splitlines()
-    assert linhas.count("Capítulo 2:") == 1 and "Capítulo 3:" not in saida   # Teodoro só no primeiro
-    depois = linhas[linhas.index("Capítulo 2:") + 1:]
-    assert 'o nome "Rui"' in depois[0] and 'o nome "Teodoro"' in depois[1]
     assert "Capítulo 4:" in saida and "quem matou o rei" in saida
     assert "O livro inteiro:" in saida and "resumo tem 1 palavras" in saida
-    assert saida.index("O livro inteiro:") < saida.index("Capítulo 2:")
+    assert saida.index("O livro inteiro:") < saida.index("Capítulo 4:")
+    # nomes fora da ficha são observação: depois dos achados, uma linha por capítulo
+    titulo = next(i for i, l in enumerate(linhas) if l.startswith("Nomes que não estão na ficha"))
+    assert titulo > linhas.index("Capítulo 4:")
+    assert linhas[titulo + 1:] == ["  Capítulo 2: Rui, Teodoro"]   # Teodoro só no primeiro
+    assert 'o nome "' not in saida
+
+
+def test_verificar_so_com_observacoes_sai_com_0(tmp_path, capsys):
+    from test_verificar import NAO_FICCAO
+    textos = [NAO_FICCAO + f" Parte {i}." for i in (1, 2, 3)]
+    capitulos = [Capitulo(n, f"Cap {n}", "p", "pronto", t) for n, t in enumerate(textos, start=1)]
+    salvar(Livro("Doces que vendem", "Ana Souza", "pt", "editorial-classico", "celular", "b", capitulos),
+           tmp_path)
+    salvar_continuidade(tmp_path, Ficha(personagens={"Ana": "a confeiteira"},
+                                        lugares={"São Paulo": "onde fica a loja"}), "fio " * 500)
+    assert rodar("verificar", str(tmp_path)) == 0
+    linhas = capsys.readouterr().out.splitlines()
+    assert linhas[0] == "O livro passou na verificação: nenhum ponto a conferir."
+    observacoes = [l for l in linhas if l.startswith("  Capítulo ")]
+    assert len(observacoes) == 1 and observacoes[0].startswith("  Capítulo 1: ")
+    assert "Instagram" in observacoes[0]
+
+
+def test_verificar_nome_parecido_com_a_ficha_sai_com_3_e_nomeia_a_chave(tmp_path, capsys):
+    _livro_para_verificar(tmp_path, ["Marina olhou longe.", "Marina viu Teodósio.", "Fim do dia."],
+                          Ficha(personagens={"Marina": "a capitã", "Teodoro": "o imediato"}),
+                          resumo="fio " * 500)
+    assert rodar("verificar", str(tmp_path)) == 3
+    saida = capsys.readouterr().out
+    assert "Capítulo 2:" in saida and '"Teodósio"' in saida and '"Teodoro"' in saida
+    assert "Nomes que não estão na ficha" not in saida and "fora do tamanho" not in saida
+
+
+def test_verificar_capitulo_pronto_sem_md_e_achado(tmp_path, capsys):
+    _livro_para_verificar(tmp_path, ["Marina olhou o mar.", "Marina viu o cais.", "Marina saiu."],
+                          Ficha(personagens={"Marina": "a capitã"}), resumo="fio " * 500)
+    next((tmp_path / "capitulos").glob("02-*.md")).unlink()
+    assert rodar("verificar", str(tmp_path)) == 3
+    saida = capsys.readouterr().out
+    assert "Capítulo 2:" in saida and "sem texto" in saida and "Cap 2" in saida
+
+
+def test_todo_tipo_de_verificar_tem_frase_na_linha_de_comando():
+    from verificar import TIPOS
+    assert set(arkenbook._FRASES_DOS_ACHADOS) == set(TIPOS)
 
 
 def test_verificar_mostra_as_linhas_do_avisos_log_sem_mudar_o_codigo(tmp_path, capsys):

@@ -2,12 +2,14 @@
 """Verificação mecânica de coerência do livro (projeto, 9.7): sem rede, sem modelo.
 
 Compara o texto dos capítulos prontos com a ficha de continuidade e com o resumo corrido
-e devolve uma lista de achados. O texto e a ficha vêm do modelo: são só dado. Nunca se
+e devolve uma lista de registros. Cada um é um achado (algo a conferir: o verificar sai com 3)
+ou uma observação (nome que não está na ficha: só informa, não muda o código de saída). O texto e a ficha vêm do modelo: são só dado. Nunca se
 executa nada deles, e nenhuma expressão regular é montada a partir deles. Todo o trabalho
 é linear no tamanho do livro. Este módulo não lê arquivo nem imprime.
 
 Só biblioteca padrão.
 """
+import difflib
 import json
 import re
 import statistics
@@ -27,9 +29,16 @@ TAMANHO_MAXIMO = 1.3
 CAPITULOS_PARA_AVALIAR_TAMANHO = 3
 MAXIMO_DE_PALAVRAS_DO_TERMO = 12     # termos maiores que isso não são procurados no texto
 TERMINADORES_DE_FRASE = ".!?…:"
+PARECENCA_MINIMA = 0.7               # difflib: a partir daqui um nome lembra uma chave da ficha
+LETRAS_PARA_COMPARAR = 3             # palavra mais curta que isso não é comparada
 
-TIPOS = ("nome-fora-da-ficha", "termo-grafado-diferente", "pendencia-aberta",
-         "tamanho-fora-do-alvo", "resumo-fora-do-tamanho", "ficha-grande-demais", "capitulo-cortado")
+ACHADOS = ("nome-parecido-com-a-ficha", "termo-grafado-diferente", "pendencia-aberta",
+           "tamanho-fora-do-alvo", "resumo-fora-do-tamanho", "ficha-grande-demais",
+           "capitulo-cortado", "capitulo-sem-texto")
+OBSERVACOES = ("nome-fora-da-ficha",)
+TIPOS = ACHADOS + OBSERVACOES
+# o que não depende da ficha nem do resumo: vale mesmo sem o continuidade.json
+SEM_A_MEMORIA = ("tamanho-fora-do-alvo", "capitulo-cortado", "capitulo-sem-texto")
 
 _PALAVRA = re.compile(r"[^\W_]+")
 _LIGA_NOME = re.compile(r"[ \t ]+|-")
@@ -76,7 +85,7 @@ def _capitalizada(palavra: str) -> bool:
     return len(palavra) > 1 and palavra[0].isupper() and not palavra.isupper()
 
 
-# --- nome-fora-da-ficha ---------------------------------------------------------------------
+# --- nome-fora-da-ficha e nome-parecido-com-a-ficha --------------------------------------------
 
 def _nomes_do_texto(texto: str):
     """Gera (forma_escrita, palavras_reduzidas) de cada sequência de palavras capitalizadas."""
@@ -110,6 +119,39 @@ def _fechar(linha: str, sequencia: list, abre_frase: bool):
                tuple(_reduzir(p.group()) for p in palavras))
 
 
+def _palavras_das_chaves(ficha: Ficha) -> dict[str, str]:
+    """Cada palavra reduzida das chaves da ficha, com a chave (como escrita) de onde veio."""
+    origem: dict[str, str] = {}
+    for chave in _chaves_da_ficha(ficha):
+        for palavra in _palavras_de(chave):
+            if len(palavra) >= LETRAS_PARA_COMPARAR:
+                origem.setdefault(palavra, chave)
+    return origem
+
+
+def _chave_parecida(palavras: tuple[str, ...], conhecidas: set[str],
+                    das_chaves: dict[str, str]) -> str | None:
+    """A chave da ficha que uma palavra desconhecida do nome lembra (mesma primeira letra e
+    parecença de pelo menos PARECENCA_MINIMA), ou None."""
+    for palavra in palavras:
+        if palavra in conhecidas or len(palavra) < LETRAS_PARA_COMPARAR:
+            continue
+        comparador = difflib.SequenceMatcher(b=palavra, autojunk=False)
+        melhor, chave = 0.0, None
+        for candidata, origem in das_chaves.items():
+            if candidata[0] != palavra[0]:
+                continue
+            comparador.set_seq1(candidata)
+            if comparador.real_quick_ratio() < PARECENCA_MINIMA or comparador.quick_ratio() < PARECENCA_MINIMA:
+                continue
+            parecenca = comparador.ratio()
+            if parecenca >= PARECENCA_MINIMA and parecenca > melhor:
+                melhor, chave = parecenca, origem
+        if chave is not None:
+            return chave
+    return None
+
+
 def _nomes_fora_da_ficha(livro: Livro, ficha: Ficha, capitulos: list) -> list[Achado]:
     # Heurística: não distingue nome próprio de qualquer outra palavra capitalizada que não
     # abre frase (dias da semana, meses, gentílicos e títulos em inglês, substantivos em
@@ -118,7 +160,11 @@ def _nomes_fora_da_ficha(livro: Livro, ficha: Ficha, capitulos: list) -> list[Ac
     # Também deixa passar nomes: depois de uma abreviatura como "Sr." ou "Dr." a palavra
     # seguinte conta como começo de frase e nunca é conferida ("Sr. Teodósio"), e a própria
     # abreviatura ("Sr") é reportada como se fosse um nome.
+    # Um nome desconhecido que lembra uma chave da ficha (Teodósio e Teodoro) é achado; os
+    # demais são só observação: um livro de não ficção cita marcas, lugares e instituições
+    # que nenhuma ficha lista.
     conhecidas = set(_palavras_de(" ".join([*_chaves_da_ficha(ficha), livro.titulo, livro.autor])))
+    das_chaves = _palavras_das_chaves(ficha)
     vistos: set[tuple[str, ...]] = set()
     achados = []
     for capitulo in capitulos:
@@ -126,7 +172,12 @@ def _nomes_fora_da_ficha(livro: Livro, ficha: Ficha, capitulos: list) -> list[Ac
             if palavras in vistos or all(p in conhecidas for p in palavras):
                 continue
             vistos.add(palavras)
-            achados.append(Achado("nome-fora-da-ficha", capitulo.numero, escrito))
+            chave = _chave_parecida(palavras, conhecidas, das_chaves)
+            if chave is None:
+                achados.append(Achado("nome-fora-da-ficha", capitulo.numero, escrito))
+            else:
+                achados.append(Achado("nome-parecido-com-a-ficha", capitulo.numero,
+                                      f'"{escrito}" lembra "{chave}"'))
     return achados
 
 
@@ -227,10 +278,22 @@ def _capitulos_cortados(livro: Livro) -> list[Achado]:
             for c in livro.capitulos if c.estado == "pronto" and c.cortado]
 
 
+def _capitulos_sem_texto(livro: Livro) -> list[Achado]:
+    """Capítulo pronto cujo .md sumiu ou está vazio: o PDF teria só a abertura dele."""
+    return [Achado("capitulo-sem-texto", c.numero, c.titulo)
+            for c in livro.capitulos if c.estado == "pronto" and not c.texto.strip()]
+
+
 # --- composição -----------------------------------------------------------------------------
 
+def separar(registros: list[Achado]) -> tuple[list[Achado], list[Achado]]:
+    """(achados, observações), cada lista na ordem em que veio."""
+    return ([r for r in registros if r.tipo not in OBSERVACOES],
+            [r for r in registros if r.tipo in OBSERVACOES])
+
+
 def verificar(livro: Livro, ficha: Ficha, resumo: str | None = None) -> list[Achado]:
-    """Todos os achados mecânicos, ordenados por capítulo, tipo e detalhe."""
+    """Todos os achados e observações mecânicos, ordenados por capítulo, tipo e detalhe."""
     capitulos = _capitulos_examinados(livro)
     achados = [
         *_nomes_fora_da_ficha(livro, ficha, capitulos),
@@ -240,5 +303,6 @@ def verificar(livro: Livro, ficha: Ficha, resumo: str | None = None) -> list[Ach
         *_resumo_fora_do_tamanho(livro, resumo),
         *_ficha_grande_demais(ficha),
         *_capitulos_cortados(livro),
+        *_capitulos_sem_texto(livro),
     ]
     return sorted(achados, key=lambda a: (a.capitulo, a.tipo, a.detalhe))

@@ -644,8 +644,9 @@ def test_um_personagem_renomeado_no_meio_de_um_capitulo_e_pego(tmp_path, monkeyp
     capsys.readouterr()
     assert rodar("verificar", pasta) == 3
     saida = capsys.readouterr().out
-    assert "Capítulo 4:" in saida and '"Marina"' in saida
+    assert "Capítulo 4:" in saida and '"Marina" lembra "Marta"' in saida   # nome-parecido-com-a-ficha
     assert "Capítulo 1:" not in saida   # só o capítulo trocado é apontado
+    assert "Nomes que não estão na ficha" not in saida   # e não é uma simples observação
 
 
 # --- queda e retomada ------------------------------------------------------------------------

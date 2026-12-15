@@ -26,7 +26,7 @@ from escrever import ARQUIVO_AVISOS, LivroOcupado, PromptsInvalidos, escrever_li
 from imprimir import FalhaNaImpressao, aviso_de_medianiz, contar_paginas, imprimir_pdf  # noqa: E402
 from livro import IDIOMAS, Capitulo, Livro, carregar, caminho_capitulo, salvar  # noqa: E402
 from montar_html import FORMATOS, NIVEIS, montar  # noqa: E402
-from verificar import verificar  # noqa: E402
+from verificar import SEM_A_MEMORIA, separar, verificar  # noqa: E402
 
 PASTA_DOS_ESTILOS = PASTA_DOS_SCRIPTS.parent / "estilos"
 
@@ -294,9 +294,11 @@ def comando_status(args) -> int:
 CODIGO_COM_ACHADOS = 3
 TETO_DO_TEXTO_NA_TELA = 200   # texto escrito por modelo nunca passa disso numa linha
 
+# uma frase para cada tipo de verificar.TIPOS (um teste confere que nenhum fica sem)
 _FRASES_DOS_ACHADOS = {
-    "nome-fora-da-ficha": 'o nome "{}" não está na ficha: confira se é um personagem ou lugar novo, '
-                          'ou um nome trocado',
+    "nome-fora-da-ficha": "{}",   # observação: os nomes vão juntos numa linha por capítulo
+    "nome-parecido-com-a-ficha": "nome que não está na ficha e se parece com um que está: {}; "
+                                 "confira se é o mesmo escrito de outro jeito",
     "termo-grafado-diferente": "grafia diferente da que a ficha fixou: {}",
     "pendencia-aberta": "o livro acabou e esta pendência não foi fechada: {}",
     "tamanho-fora-do-alvo": "capítulo fora do tamanho dos demais: {}",
@@ -304,13 +306,13 @@ _FRASES_DOS_ACHADOS = {
     "ficha-grande-demais": "{}",
     "capitulo-cortado": 'o modelo parou no limite de tokens ao escrever "{}": o fim pode estar faltando; '
                         'leia o final do capítulo',
+    "capitulo-sem-texto": 'o capítulo "{}" está pronto mas sem texto (o .md sumiu ou está vazio): '
+                          'no PDF ele teria só a abertura',
 }
 
 
 def _frase_do_achado(achado) -> str:
-    modelo = _FRASES_DOS_ACHADOS.get(achado.tipo)
-    detalhe = _limpar(achado.detalhe)
-    return modelo.format(detalhe) if modelo else detalhe
+    return _FRASES_DOS_ACHADOS[achado.tipo].format(_limpar(achado.detalhe))
 
 
 def _linhas_de_avisos(pasta: str) -> list[str]:
@@ -341,6 +343,18 @@ def _imprimir_achados(achados) -> None:
         print(f"  - {_frase_do_achado(achado)}")
 
 
+def _imprimir_observacoes(observacoes) -> None:
+    """Nomes fora da ficha: uma linha por capítulo, sem mudar o código de saída."""
+    if not observacoes:
+        return
+    print("Nomes que não estão na ficha (só para conferir; não contam como problema):")
+    por_capitulo: dict[int, list[str]] = {}
+    for observacao in observacoes:
+        por_capitulo.setdefault(observacao.capitulo, []).append(_limpar(observacao.detalhe))
+    for numero, nomes in por_capitulo.items():
+        print(f"  Capítulo {numero}: {', '.join(nomes)}")
+
+
 def _imprimir_avisos(pasta: str) -> None:
     avisos = _linhas_de_avisos(pasta)
     if avisos:
@@ -361,16 +375,17 @@ def comando_verificar(args) -> int:
     if problema:
         print(f"O arquivo {ARQUIVO_CONTINUIDADE} {problema}: sem ele não dá para conferir nomes, "
               "termos, pendências nem o resumo; só o tamanho dos capítulos foi conferido.")
-        achados = [a for a in verificar(livro, Ficha()) if a.tipo == "tamanho-fora-do-alvo"]
+        achados = [a for a in verificar(livro, Ficha()) if a.tipo in SEM_A_MEMORIA]
         if achados:
             _imprimir_achados(achados)
         _imprimir_avisos(args.pasta)
         return CODIGO_COM_ACHADOS   # o livro não pôde ser verificado por inteiro
-    achados = verificar(livro, memoria.ficha, memoria.resumo)
+    achados, observacoes = separar(verificar(livro, memoria.ficha, memoria.resumo))
     if achados:
         _imprimir_achados(achados)
     else:
         print("O livro passou na verificação: nenhum ponto a conferir.")
+    _imprimir_observacoes(observacoes)
     _imprimir_avisos(args.pasta)
     return CODIGO_COM_ACHADOS if achados else 0
 

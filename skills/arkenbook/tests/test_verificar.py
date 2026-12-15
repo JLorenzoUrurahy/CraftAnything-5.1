@@ -379,9 +379,10 @@ def test_alvo_e_a_mediana_e_nao_a_media():
     assert "alvo é 100" in achados[0].detalhe
 
 
-def test_capitulo_pronto_sem_texto_ou_so_com_espacos_nao_conta_nem_e_reportado():
+def test_capitulo_pronto_sem_texto_ou_so_com_espacos_so_vira_capitulo_sem_texto():
     livro = _livro_com(*[" ".join(["palavra"] * 100)] * 3, "", "  \n\t ")
-    assert verificar(livro, Ficha()) == []
+    assert verificar(livro, Ficha()) == [Achado("capitulo-sem-texto", 4, "Cap 4"),
+                                         Achado("capitulo-sem-texto", 5, "Cap 5")]
 
 
 def test_menos_de_tres_capitulos_nao_gera_achado_de_tamanho():
@@ -474,3 +475,76 @@ def test_capitulo_cortado_pelo_limite_vira_achado():
     livro.capitulos[1].cortado = True
     achados = _tipos(verificar(livro, Ficha(personagens={"Marina": "x"})), "capitulo-cortado")
     assert [(a.capitulo, a.detalhe) for a in achados] == [(2, livro.capitulos[1].titulo)]
+
+
+# --- observações e nome parecido com a ficha ------------------------------------------------
+
+from verificar import ACHADOS, OBSERVACOES, TIPOS, separar  # noqa: E402
+
+NAO_FICCAO = (
+    "Quando a Ana abriu a confeitaria em São Paulo, em 2019, o Instagram ainda era o melhor canal. "
+    "Hoje ela vende pelo WhatsApp e pelo iFood, usa o Pix e emite nota como MEI. No Natal e na Páscoa "
+    "o movimento dobra. Segundo o Sebrae, metade dos negócios fecha em dois anos; a Receita Federal "
+    "e o Simples Nacional explicam parte disso. Como diz Deus sabe quem, o Brasil não é para amadores. "
+    "Ela leu O Poder do Hábito e aplicou o método Kanban, que conheceu num curso da Fundação Getulio Vargas.")
+
+
+def _livro_de_nao_ficcao():
+    return Livro("Doces que vendem", "Ana Souza", "pt", "editorial-classico", "celular", "b",
+                 [Capitulo(i, f"Cap {i}", "p", "pronto", NAO_FICCAO + f" Parte {i}.") for i in (1, 2, 3)])
+
+
+FICHA_DE_NAO_FICCAO = Ficha(personagens={"Ana": "a confeiteira"}, lugares={"São Paulo": "onde fica a loja"})
+
+
+def test_nome_fora_da_ficha_e_observacao_e_nao_achado():
+    assert "nome-fora-da-ficha" in OBSERVACOES and "nome-fora-da-ficha" not in ACHADOS
+    assert set(TIPOS) == set(ACHADOS) | set(OBSERVACOES) and not set(ACHADOS) & set(OBSERVACOES)
+
+
+def test_paragrafo_de_nao_ficcao_nao_gera_achado_so_observacao():
+    achados, observacoes = separar(verificar(_livro_de_nao_ficcao(), FICHA_DE_NAO_FICCAO))
+    assert achados == []
+    assert observacoes and {o.capitulo for o in observacoes} == {1}
+    assert "Instagram" in {o.detalhe for o in observacoes}
+
+
+@pytest.mark.parametrize("ficha, escrito, chave", [
+    (Ficha(personagens={"Teodoro": "o imediato"}), "Teodósio", "Teodoro"),
+    (Ficha(personagens={"Marta": "a capitã"}), "Marina", "Marta"),
+    (Ficha(personagens={"Inês Duarte": "a cartógrafa"}), "Duarthe", "Inês Duarte"),
+])
+def test_nome_parecido_com_uma_chave_da_ficha_e_achado(ficha, escrito, chave):
+    livro = _livro_com("Nada aqui.", f"Ela viu {escrito} no cais.", f"Depois, {escrito} saiu.")
+    achados, observacoes = separar(verificar(livro, ficha))
+    parecidos = _tipos(achados, "nome-parecido-com-a-ficha")
+    assert len(parecidos) == 1 and parecidos[0].capitulo == 2
+    assert f'"{escrito}"' in parecidos[0].detalhe and f'"{chave}"' in parecidos[0].detalhe
+    assert escrito not in {o.detalhe for o in observacoes}
+
+
+def test_brasil_nao_e_parecido_com_marta():
+    livro = _livro_com("Ela saiu do Brasil com a Marta.")
+    achados, observacoes = separar(verificar(livro, Ficha(personagens={"Marta": "a capitã"})))
+    assert achados == [] and [o.detalhe for o in observacoes] == ["Brasil"]
+
+
+def test_nome_diferente_sem_parecenca_continua_so_observacao():
+    livro = _livro_com("Ela viu Rui no cais.")
+    achados, observacoes = separar(verificar(livro, Ficha(personagens={"Teodoro": "x"})))
+    assert achados == [] and [o.detalhe for o in observacoes] == ["Rui"]
+
+
+def test_capitulo_pronto_sem_texto_e_achado():
+    livro = _livro_com("Marina olhou o mar.", "", "   \n", estados=["pronto", "pronto", "pendente"])
+    achados = _tipos(verificar(livro, Ficha(personagens={"Marina": "x"})), "capitulo-sem-texto")
+    assert achados == [Achado("capitulo-sem-texto", 2, "Cap 2")]
+
+
+def test_todo_achado_produzido_tem_um_tipo_conhecido(livro_bom, ficha_do_livro_bom):
+    livro_bom.capitulos[0].texto = livro_bom.capitulos[0].texto.replace("Teodoro", "Teodósio")
+    livro_bom.capitulos[2].texto = ""
+    livro_bom.capitulos[3].cortado = True
+    tipos = {a.tipo for a in verificar(livro_bom, ficha_do_livro_bom, resumo="curto")}
+    assert tipos <= set(TIPOS)
+    assert {"nome-parecido-com-a-ficha", "capitulo-sem-texto", "capitulo-cortado"} <= tipos
