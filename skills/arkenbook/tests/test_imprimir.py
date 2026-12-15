@@ -12,6 +12,7 @@ from imprimir import FalhaNaImpressao, aviso_de_medianiz, contar_paginas, imprim
 CSS_PAGINA = "<style>@page{size:152.4mm 228.6mm} .q{break-after:page}</style>"
 
 
+@pytest.mark.pdf
 def test_pdf_sai_com_texto_de_verdade_e_nao_imagem(tmp_path):
     destino = tmp_path / "livro.pdf"
     imprimir_pdf("<style>@page{size:152.4mm 228.6mm}</style><h1>Capítulo um</h1><p>corpo</p>", destino)
@@ -48,12 +49,14 @@ def test_saida_zero_sem_pdf_vira_FalhaNaImpressao(tmp_path, monkeypatch):
         imprimir_pdf("<h1>x</h1>", tmp_path / "x.pdf")
 
 
+@pytest.mark.pdf
 def test_cria_a_pasta_do_destino(tmp_path):
     destino = tmp_path / "a" / "b" / "livro.pdf"
     imprimir_pdf("<p>oi</p>", destino)
     assert destino.stat().st_size > 0
 
 
+@pytest.mark.pdf
 def test_rede_fechada_e_scripts_desligados(tmp_path):
     html = (CSS_PAGINA + "<title>TITULO_ORIGINAL</title><p>texto visivel</p>"
             '<img src="http://127.0.0.1:9/x.png">'
@@ -69,6 +72,7 @@ def test_rede_fechada_e_scripts_desligados(tmp_path):
     assert b"TITULO_MUDADO" not in bruto
 
 
+@pytest.mark.pdf
 @pytest.mark.parametrize("n", [1, 3, 7, 9, 70, 320])
 def test_contar_paginas_confere_com_quebras_forcadas(tmp_path, n):
     # a partir de 9 páginas o Chromium escreve a árvore de páginas aninhada (nós de 8 folhas)
@@ -107,6 +111,7 @@ def test_aviso_acima_de_828_paginas_diz_que_a_kdp_nao_imprime():
     assert "829" in aviso and "828" in aviso
 
 
+@pytest.mark.pdf
 def test_nenhuma_requisicao_sai_nem_para_img_nem_para_css(tmp_path):
     acessos = []
 
@@ -186,6 +191,7 @@ def _png(largura: int, altura: int) -> bytes:
             + bloco(b"IDAT", zlib.compress(linhas)) + bloco(b"IEND", b""))
 
 
+@pytest.mark.pdf
 def test_arquivo_local_alheio_nao_entra_no_pdf(tmp_path):
     # O Chromium desenha um ícone de imagem quebrada (14x16) quando o <img> é cancelado; a imagem
     # alheia tem 37x23, então é a largura 37 que denuncia a entrada do arquivo no PDF.
@@ -218,3 +224,119 @@ def test_falha_nao_toca_no_pdf_antigo_nem_cria_parcial(tmp_path, monkeypatch):
     with pytest.raises(FalhaNaImpressao):
         imprimir_pdf("<p>x</p>", novo)
     assert not novo.exists()
+
+
+# --- D1: o Playwright é achado, ou a mensagem diz o que rodar ------------------------------------
+
+class _Gravador:
+    """Faz o papel de subprocess.run: guarda cada chamada e responde conforme o comando."""
+
+    def __init__(self, npm=("/raiz/global\n", 0), node=(0, ""), npm_erro=None):
+        self.chamadas = []
+        self.npm, self.node, self.npm_erro = npm, node, npm_erro
+
+    def __call__(self, comando, **kwargs):
+        self.chamadas.append((comando, kwargs))
+        if comando[:3] == ["npm", "root", "-g"] or comando[1:3] == ["root", "-g"]:
+            if self.npm_erro:
+                raise self.npm_erro
+            return subprocess.CompletedProcess(comando, self.npm[1], self.npm[0], "")
+        return subprocess.CompletedProcess(comando, self.node[0], "", self.node[1])
+
+    def do_node(self):
+        return [k for c, k in self.chamadas if "imprimir.js" in " ".join(c)]
+
+    def do_npm(self):
+        return [c for c, _ in self.chamadas if "root" in c]
+
+
+@pytest.fixture
+def gravador(monkeypatch):
+    imprimir._raiz_global_do_npm.cache_clear()
+    yield
+    imprimir._raiz_global_do_npm.cache_clear()
+
+
+def _rodar(monkeypatch, tmp_path, gravador_):
+    monkeypatch.setattr(imprimir.subprocess, "run", gravador_)
+    monkeypatch.setattr(imprimir.shutil, "which", lambda nome: nome)
+    return imprimir._rodar_node(tmp_path / "x.html", tmp_path / "x.pdf")
+
+
+def test_node_recebe_a_raiz_global_do_npm_depois_do_node_path_e_sem_chaves(tmp_path, monkeypatch, gravador):
+    monkeypatch.setenv("NODE_PATH", "/ja/existia")
+    monkeypatch.setenv("ARKENBOOK_CHAVE_OPENAI", "segredo")
+    monkeypatch.setenv("ARKENBOOK_CHAVE_GOOGLE", "outro")
+    falso = _Gravador()
+    _rodar(monkeypatch, tmp_path, falso)
+    ambiente = falso.do_node()[0]["env"]
+    assert ambiente["NODE_PATH"].split(":") == ["/ja/existia", "/raiz/global"]
+    assert not any(k.startswith("ARKENBOOK_CHAVE_") for k in ambiente)
+    assert all(not k.startswith("ARKENBOOK_CHAVE_") for k in falso.chamadas[0][1]["env"])
+
+
+def test_raiz_global_e_perguntada_uma_vez_so(tmp_path, monkeypatch, gravador):
+    falso = _Gravador()
+    _rodar(monkeypatch, tmp_path, falso)
+    _rodar(monkeypatch, tmp_path, falso)
+    assert len(falso.do_npm()) == 1 and len(falso.do_node()) == 2
+    npm = next(k for c, k in falso.chamadas if "root" in c)
+    assert npm["timeout"] <= 30
+
+
+@pytest.mark.parametrize("problema", [FileNotFoundError("npm"), subprocess.TimeoutExpired("npm", 15)])
+def test_npm_ausente_ou_lento_nao_impede_a_impressao(tmp_path, monkeypatch, gravador, problema):
+    monkeypatch.delenv("NODE_PATH", raising=False)
+    falso = _Gravador(npm_erro=problema)
+    assert _rodar(monkeypatch, tmp_path, falso).returncode == 0
+    assert "NODE_PATH" not in falso.do_node()[0]["env"]
+
+
+ERRO_SEM_PLAYWRIGHT = """node:internal/modules/cjs/loader:1228
+  throw err;
+  ^
+
+Error: Cannot find module 'playwright'
+Require stack:
+- /x/imprimir.js
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1225:15) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [ '/x/imprimir.js' ]
+}
+"""
+ERRO_SEM_CHROMIUM = """browserType.launch: Executable doesn't exist at /root/.cache/ms-playwright/chromium-1/chrome
+╔═════════════════════════════════════════════════════════════════════════╗
+║ Looks like Playwright Test or Playwright was just installed or updated. ║
+╚═════════════════════════════════════════════════════════════════════════╝
+"""
+
+
+@pytest.mark.parametrize("stderr,comando", [(ERRO_SEM_PLAYWRIGHT, "npm install -g playwright"),
+                                            (ERRO_SEM_CHROMIUM, "npx playwright install chromium")])
+def test_falta_de_playwright_ou_de_chromium_vira_uma_linha_com_o_comando(tmp_path, monkeypatch, stderr, comando):
+    monkeypatch.setattr(imprimir, "_rodar_node", lambda *a: subprocess.CompletedProcess(a, 1, "", stderr))
+    with pytest.raises(FalhaNaImpressao) as erro:
+        imprimir_pdf("<p>x</p>", tmp_path / "x.pdf")
+    mensagem = str(erro.value)
+    assert "\n" not in mensagem and comando in mensagem
+
+
+def test_node_ausente_diz_o_que_instalar(tmp_path, monkeypatch, gravador):
+    def sem_node(comando, **kwargs):
+        if "root" in comando:
+            return subprocess.CompletedProcess(comando, 1, "", "")
+        raise FileNotFoundError("node")
+    monkeypatch.setattr(imprimir.subprocess, "run", sem_node)
+    with pytest.raises(FalhaNaImpressao) as erro:
+        imprimir_pdf("<p>x</p>", tmp_path / "x.pdf")
+    mensagem = str(erro.value)
+    assert "\n" not in mensagem and "Node" in mensagem and "npm install -g playwright" in mensagem
+
+
+def test_outra_falha_do_node_fica_so_na_primeira_linha(tmp_path, monkeypatch):
+    monkeypatch.setattr(imprimir, "_rodar_node",
+                        lambda *a: subprocess.CompletedProcess(a, 1, "", "\nTypeError: algo deu errado\n    at x\n"))
+    with pytest.raises(FalhaNaImpressao) as erro:
+        imprimir_pdf("<p>x</p>", tmp_path / "x.pdf")
+    assert "\n" not in str(erro.value) and "TypeError: algo deu errado" in str(erro.value)
+    assert "at x" not in str(erro.value)

@@ -8,7 +8,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from livro import Livro
+from livro import Livro, idioma_de
 
 # (largura, altura) em milímetros, como vão direto para o size de @page.
 FORMATOS: dict[str, tuple[str, str]] = {
@@ -46,9 +46,6 @@ MARGEM_SUPERIOR, MARGEM_INFERIOR = 0.10, 0.11
 # ESTIMATIVA: largura média de um caractere de texto corrido, em em, nas fontes serifadas da pilha.
 # A medição real (renderizar e contar) cabe a uma tarefa posterior.
 LARGURA_MEDIA_CARACTERE = 0.48
-
-ROTULOS = {"pt": ("Sumário", "Capítulo"), "en": ("Contents", "Chapter"), "es": ("Índice", "Capítulo")}
-
 
 def _mm(valor: str) -> float:
     return float(valor.removesuffix("mm"))
@@ -93,8 +90,9 @@ def _validar_valor(nome: str, valor: str, variacao: str) -> None:
                          f"aceito {aceito}.")
 
 
-def _carregar_variacao(pasta: Path, variacao: str) -> dict[str, str]:
-    dados = json.loads((pasta / "variacoes.json").read_text(encoding="utf-8"))
+def _carregar_variacao(pasta: Path, variacao: str, dados: dict | None = None) -> dict[str, str]:
+    if dados is None:
+        dados = json.loads((pasta / "variacoes.json").read_text(encoding="utf-8"))
     if variacao not in dados:
         raise ValueError(f"Variação '{variacao}' não existe. Disponíveis: {', '.join(sorted(dados))}.")
     valores = dados[variacao]
@@ -258,20 +256,50 @@ def _markdown(texto: str, titulo: str = "") -> str:
     return "\n".join(saida)
 
 
-# Impressão em gráfica: sem tinta de fundo (não há sangria) e texto em neutro escuro.
-FUNDO_IMPRESSAO, TEXTO_IMPRESSAO = "#ffffff", "#1a1a1a"
+# Impressão em gráfica: sem tinta de fundo (não há sangria), texto preto, e toda cor que pinta texto ou
+# filete precisa de contraste de leitura (4,5:1, o mínimo da WCAG para texto) contra o papel branco; a
+# que não tem vira preto.
+FUNDO_IMPRESSAO, TEXTO_IMPRESSAO = "#ffffff", "#000000"
+CONTRASTE_MINIMO = 4.5
+CORES_DE_TINTA = ("--cor-destaque", "--cor-apoio")
+
+
+def _luminancia(cor: str) -> float | None:
+    """Luminância relativa (WCAG) de uma cor #rgb, #rgba, #rrggbb ou #rrggbbaa opaca; None se não der."""
+    digitos = cor.lstrip("#")
+    if len(digitos) in (3, 4):
+        digitos = "".join(c * 2 for c in digitos)
+    if len(digitos) not in (6, 8) or (len(digitos) == 8 and digitos[6:].lower() != "ff"):
+        return None   # forma estranha ou transparência: não dá para garantir a leitura
+    canais = [int(digitos[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    lineares = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in canais]
+    return 0.2126 * lineares[0] + 0.7152 * lineares[1] + 0.0722 * lineares[2]
+
+
+def _legivel_no_branco(cor: str) -> bool:
+    luminancia = _luminancia(cor)
+    return luminancia is not None and 1.05 / (luminancia + 0.05) >= CONTRASTE_MINIMO
+
+
+def _para_impressao(valores: dict[str, str]) -> dict[str, str]:
+    novos = {**valores, "--cor-fundo": FUNDO_IMPRESSAO, "--cor-texto": TEXTO_IMPRESSAO}
+    for nome in CORES_DE_TINTA:
+        if not _legivel_no_branco(novos[nome]):
+            novos[nome] = TEXTO_IMPRESSAO
+    return novos
 
 
 def montar(livro: Livro, estilo: str, variacao: str, pasta_estilos: Path, nivel: str = "medio",
-           *, para_impressao: bool = False) -> str:
+           *, para_impressao: bool = False, variacoes: dict | None = None) -> str:
+    """O HTML do livro. `variacoes` é o variacoes.json do estilo já lido (quem já o leu não o lê de novo)."""
     if livro.formato not in FORMATOS:
         raise ValueError(f"Formato '{livro.formato}' não existe. Válidos: {', '.join(FORMATOS)}.")
     if not re.fullmatch(r"[a-z0-9-]+", estilo) or not (pasta_estilos / estilo).is_dir():
         raise ValueError(f"Estilo '{estilo}' não existe em {pasta_estilos}.")
     pasta = pasta_estilos / estilo
-    valores = _carregar_variacao(pasta, variacao)
-    if para_impressao:   # destaque e apoio ficam como estão na variação
-        valores = {**valores, "--cor-fundo": FUNDO_IMPRESSAO, "--cor-texto": TEXTO_IMPRESSAO}
+    valores = _carregar_variacao(pasta, variacao, variacoes)
+    if para_impressao:
+        valores = _para_impressao(valores)
 
     # --escala sai como o número já validado, não como a string crua (float() aceita "1.2_5", espaços...)
     emitidos = {**valores, "--escala": repr(float(valores["--escala"]))}
@@ -283,9 +311,12 @@ def montar(livro: Livro, estilo: str, variacao: str, pasta_estilos: Path, nivel:
         (pasta / "familia.css").read_text(encoding="utf-8"),
     ])
 
-    sumario_rotulo, capitulo_rotulo = ROTULOS.get(livro.idioma[:2], ROTULOS["pt"])
+    idioma = idioma_de(livro.idioma)
+    sumario_rotulo, capitulo_rotulo = idioma.sumario, idioma.capitulo
     prontos = [c for c in livro.capitulos if c.estado == "pronto"]
-    itens = "\n".join(f"<li>{html.escape(c.titulo)}</li>" for c in prontos)
+    # cada entrada leva o número do próprio capítulo (numa exportação parcial ele não é a posição na lista)
+    itens = "\n".join(f'<li><a href="#cap-{c.numero}"><span class="numero">{c.numero}.</span>'
+                      f'<span class="titulo">{html.escape(c.titulo)}</span></a></li>' for c in prontos)
     capitulos = "\n".join(
         f'<section class="capitulo" id="cap-{c.numero}">\n'
         f'<header><span class="rotulo">{capitulo_rotulo} {c.numero}</span>'

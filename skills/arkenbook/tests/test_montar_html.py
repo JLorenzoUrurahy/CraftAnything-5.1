@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -35,7 +36,7 @@ def test_sumario_lista_todos_os_capitulos_na_ordem():
     livro_de_3 = _livro(n=3)
     html = montar(livro_de_3, "editorial-classico", "pergaminho", ESTILOS)
     sumario = html[html.index('class="sumario"'):html.index('class="capitulo"')]
-    assert [c.titulo for c in livro_de_3.capitulos] == re.findall(r"<li>(.*?)</li>", sumario)
+    assert [c.titulo for c in livro_de_3.capitulos] == re.findall(r'<span class="titulo">(.*?)</span>', sumario)
 
 
 def test_formato_escolhido_entra_no_tamanho_da_pagina():
@@ -86,7 +87,7 @@ def test_sumario_tambem_omite_capitulo_nao_pronto():
     livro.capitulos[1].estado = "pendente"
     html = montar(livro, "editorial-classico", "pergaminho", ESTILOS)
     sumario = html[html.index('class="sumario"'):html.index('class="capitulo"')]
-    assert re.findall(r"<li>(.*?)</li>", sumario) == ["Começo", "Fim"]
+    assert re.findall(r'<span class="titulo">(.*?)</span>', sumario) == ["Começo", "Fim"]
 
 
 def test_titulo_e_autor_na_capa_sao_escapados():
@@ -344,11 +345,11 @@ def test_page_leva_a_cor_de_fundo_literal_da_variacao(variacao, cor):
     assert pagina and pagina.group(1) == cor
 
 
-def test_impressao_deixa_a_pagina_branca_e_o_texto_neutro_escuro_mantendo_destaque_e_apoio():
+def test_impressao_deixa_a_pagina_branca_e_o_texto_preto_mantendo_destaque_e_apoio_legiveis():
     html = montar(_livro(), "editorial-classico", "pergaminho", ESTILOS, para_impressao=True)
     pagina, raiz = _pagina_e_raiz(html)
     assert pagina.group(1) == "#ffffff"
-    assert _variavel(raiz, "--cor-fundo") == "#ffffff" and _variavel(raiz, "--cor-texto") == "#1a1a1a"
+    assert _variavel(raiz, "--cor-fundo") == "#ffffff" and _variavel(raiz, "--cor-texto") == "#000000"
     assert _variavel(raiz, "--cor-destaque") == "#7a2e1d" and _variavel(raiz, "--cor-apoio") == "#5e4e3a"
     assert "#f4ecd8" not in html
 
@@ -467,3 +468,50 @@ def test_familia_css_estiliza_listas_citacao_quebra_de_cena_e_nao_tem_seletor_mo
     for seletor in (".capitulo ul", ".capitulo ol", ".capitulo blockquote", ".cena", ".capitulo h3"):
         assert seletor in css, seletor
     assert ".abertura-seguinte" not in css
+
+
+# --- D2: a impressão é legível em toda variação ----------------------------------------------------
+
+def _luminancia(cor):
+    cor = cor.lstrip("#")
+    if len(cor) in (3, 4):
+        cor = "".join(c * 2 for c in cor)
+    canais = [int(cor[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    lineares = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in canais]
+    return 0.2126 * lineares[0] + 0.7152 * lineares[1] + 0.0722 * lineares[2]
+
+
+def _contraste(a, b):
+    claro, escuro = sorted((_luminancia(a), _luminancia(b)), reverse=True)
+    return (claro + 0.05) / (escuro + 0.05)
+
+
+@pytest.mark.parametrize("variacao", json.loads((ESTILOS / "editorial-classico" / "variacoes.json")
+                                                 .read_text(encoding="utf-8")))
+def test_impressao_tem_toda_cor_de_texto_e_filete_legivel_no_branco(variacao):
+    _, raiz = _pagina_e_raiz(montar(_livro(), "editorial-classico", variacao, ESTILOS, para_impressao=True))
+    assert _variavel(raiz, "--cor-texto") == "#000000"
+    for nome in ("--cor-texto", "--cor-destaque", "--cor-apoio"):
+        assert _contraste(_variavel(raiz, nome), "#ffffff") >= 4.5, (variacao, nome, _variavel(raiz, nome))
+
+
+def test_impressao_troca_pelo_preto_so_a_cor_que_nao_se_le_no_branco():
+    _, raiz = _pagina_e_raiz(montar(_livro(), "editorial-classico", "grafite", ESTILOS, para_impressao=True))
+    assert _variavel(raiz, "--cor-destaque") == "#000000" and _variavel(raiz, "--cor-apoio") == "#000000"
+
+
+# --- D3: o sumário numera cada capítulo pelo próprio número e leva até ele ----------------------------
+
+def test_sumario_de_exportacao_parcial_usa_o_numero_do_capitulo_e_tem_link():
+    livro = _livro(n=3)
+    livro.capitulos[1].estado = "pendente"
+    html = montar(livro, "editorial-classico", "pergaminho", ESTILOS)
+    sumario = html[html.index('class="sumario"'):html.index('class="capitulo"')]
+    assert re.findall(r'<a href="#cap-(\d+)"><span class="numero">(\d+)\.</span>', sumario) == [
+        ("1", "1"), ("3", "3")]
+    assert 'id="cap-3"' in html and "Capítulo 3" in html
+
+
+def test_familia_css_nao_numera_o_sumario_por_contador():
+    css = (ESTILOS / "editorial-classico" / "familia.css").read_text(encoding="utf-8")
+    assert "counter(item)" not in css and ".sumario .numero" in css

@@ -77,6 +77,7 @@ def test_erro_de_uso_sai_com_codigo_2(tmp_path):
     assert rodar("novo", str(tmp_path), "--briefing", str(tmp_path / "nao-existe.md")) == 2
 
 
+@pytest.mark.pdf
 @pytest.mark.usefixtures("livro_em_tmp")
 def test_exportar_pdf_gera_o_arquivo(tmp_path):
     assert rodar("exportar", str(tmp_path), "--pdf") == 0
@@ -542,6 +543,7 @@ def test_exportar_recusa_variacao_ou_nivel_desconhecido(livro_em_tmp, capsys, op
     assert capsys.readouterr().err.strip()
 
 
+@pytest.mark.pdf
 def test_exportar_diz_as_paginas_e_aceita_impressao(livro_em_tmp, capsys):
     assert rodar("exportar", str(livro_em_tmp), "--pdf", "--variacao", "marfim",
                  "--nivel", "grande", "--impressao") == 0
@@ -549,6 +551,7 @@ def test_exportar_diz_as_paginas_e_aceita_impressao(livro_em_tmp, capsys):
     assert (livro_em_tmp / "livro.pdf").exists()
 
 
+@pytest.mark.pdf
 def test_exportar_avisa_quantos_capitulos_ficaram_de_fora(livro_em_tmp, capsys):
     assert rodar("exportar", str(livro_em_tmp), "--pdf") == 0
     linhas = capsys.readouterr().out.splitlines()
@@ -556,6 +559,7 @@ def test_exportar_avisa_quantos_capitulos_ficaram_de_fora(livro_em_tmp, capsys):
     assert linhas.index("1 capítulo ficou de fora do PDF: não está pronto.") == 1   # logo após as páginas
 
 
+@pytest.mark.pdf
 def test_exportar_sem_capitulos_de_fora_nao_avisa(tmp_path, capsys):
     livro = _livro_de_exemplo()
     livro.capitulos[1].estado, livro.capitulos[1].texto = "pronto", "texto do dois"
@@ -634,3 +638,32 @@ def test_novo_em_ingles_pede_o_capitulo_em_ingles(tmp_path, monkeypatch):
     assert rodar("escrever", str(pasta), "--provedor", "openai", "--modelo", "m") == 0
     pedido = next(m for m in vistos if m[-1]["texto"].startswith("Escreva o capítulo"))
     assert "English" in pedido[0]["texto"]
+
+
+# --- D3: detalhes do exportar ---------------------------------------------------------------------
+
+@pytest.mark.pdf
+def test_exportar_com_formato_troca_so_nesta_exportacao(livro_em_tmp, capsys):
+    import imprimir
+    assert rodar("exportar", str(livro_em_tmp), "--pdf", "--formato", "a4") == 0
+    capsys.readouterr()
+    import re
+    larguras = re.findall(rb"/MediaBox\s*\[0 0 ([\d.]+)", (livro_em_tmp / "livro.pdf").read_bytes())
+    assert larguras and all(590 <= float(l) <= 600 for l in larguras)   # 210mm = 595pt; o celular tem 255pt
+    assert carregar(livro_em_tmp).formato == "celular"
+    assert imprimir.contar_paginas(livro_em_tmp / "livro.pdf") >= 3
+
+
+def test_exportar_com_formato_desconhecido_sai_com_2(livro_em_tmp, capsys):
+    assert rodar("exportar", str(livro_em_tmp), "--pdf", "--formato", "b5") == 2
+    assert "b5" in capsys.readouterr().err
+
+
+@pytest.mark.pdf
+def test_exportar_avisa_pelo_nome_capitulo_pronto_sem_texto(tmp_path, capsys):
+    livro = _livro_de_exemplo()
+    livro.capitulos[1].estado = "pronto"   # pronto, mas o .md nunca existiu
+    salvar(livro, tmp_path)
+    assert rodar("exportar", str(tmp_path), "--pdf") == 0
+    linha = next(l for l in capsys.readouterr().out.splitlines() if "sem texto" in l)
+    assert '2 "Dois"' in linha

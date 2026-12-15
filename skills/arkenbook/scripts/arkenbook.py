@@ -8,6 +8,7 @@ normal vai para o stdout e cada erro para o stderr, em uma linha. Nunca imprime 
 variável de ambiente. Só biblioteca padrão.
 """
 import argparse
+import dataclasses
 import json
 import sys
 import unicodedata
@@ -383,6 +384,10 @@ def comando_exportar(args) -> int:
         raise ErroDeUso("diga o formato de saída: --pdf")
     if args.nivel not in NIVEIS:
         raise ErroDeUso(f"nível desconhecido: {args.nivel} (use {', '.join(NIVEIS)})")
+    if args.formato and args.formato not in FORMATOS:
+        raise ErroDeUso(f"formato desconhecido: {args.formato} (use {', '.join(FORMATOS)})")
+    if args.formato:   # só nesta exportação: livro.json não muda
+        livro = dataclasses.replace(livro, formato=args.formato)
     if not any(c.estado == "pronto" for c in livro.capitulos):
         raise ErroDeUso("nenhum capítulo está pronto; rode escrever antes de exportar")
 
@@ -400,7 +405,7 @@ def comando_exportar(args) -> int:
 
     try:
         html = montar(livro, livro.estilo, variacao, PASTA_DOS_ESTILOS, args.nivel,
-                      para_impressao=args.impressao)
+                      para_impressao=args.impressao, variacoes=dados)
     except ValueError as erro:
         raise ErroDeUso(str(erro)) from None
     destino = pasta / "livro.pdf"
@@ -411,6 +416,10 @@ def comando_exportar(args) -> int:
         print(f"erro: {falha}", file=sys.stderr)
         return 1
     print(f"{destino}: {_plural(paginas, 'página', 'páginas')}.")
+    for capitulo in livro.capitulos:
+        if capitulo.estado == "pronto" and not capitulo.texto.strip():
+            print(f'aviso: o capítulo {capitulo.numero} "{_limpar(capitulo.titulo)}" está pronto mas sem texto '
+                  f"(o .md sumiu ou está vazio): no PDF ele tem só a abertura")
     de_fora = sum(1 for c in livro.capitulos if c.estado != "pronto")
     if de_fora:
         print(f"{_plural(de_fora, 'capítulo ficou', 'capítulos ficaram')} de fora do PDF: "
@@ -477,6 +486,7 @@ def _parser() -> argparse.ArgumentParser:
     exportar.add_argument("--variacao")
     exportar.add_argument("--nivel", default="medio")
     exportar.add_argument("--impressao", action="store_true", help="página branca, para gráfica ou Amazon KDP")
+    exportar.add_argument("--formato", help="outro formato só nesta exportação (o do livro não muda)")
     exportar.set_defaults(funcao=comando_exportar)
     return parser
 

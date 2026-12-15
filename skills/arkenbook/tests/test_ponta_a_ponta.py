@@ -16,6 +16,7 @@ import pytest
 
 import arkenbook
 import provedores
+from conftest import motivo_sem_impressao
 from continuidade import carregar_prompt, ler_continuidade, no_idioma
 from imprimir import contar_paginas
 from livro import carregar
@@ -536,12 +537,14 @@ def livro_pronto(tmp_path_factory):
     with pytest.MonkeyPatch.context() as mp:
         criar_livro(pasta, formato="6x9")
         assert escrever_livro_inteiro(pasta, falso, mp) == 0
-    assert rodar("exportar", pasta, "--pdf") == 0
+    if motivo_sem_impressao() is None:   # sem Chromium, os testes que leem o PDF são pulados
+        assert rodar("exportar", pasta, "--pdf") == 0
     return pasta, falso
 
 
 # --- os três testes do brief ----------------------------------------------------------------
 
+@pytest.mark.pdf
 def test_oito_capitulos_viram_um_pdf(livro_pronto):
     pasta, _ = livro_pronto
     livro = carregar(pasta)
@@ -674,6 +677,7 @@ def test_queda_no_capitulo_5_e_retomada_sem_pagar_de_novo(tmp_path, monkeypatch,
 
 # --- o PDF do livro principal ---------------------------------------------------------------
 
+@pytest.mark.pdf
 def test_o_pdf_tem_paginas_de_um_livro(livro_pronto):
     pasta, _ = livro_pronto
     pdf = pasta / "livro.pdf"
@@ -681,6 +685,7 @@ def test_o_pdf_tem_paginas_de_um_livro(livro_pronto):
     assert contar_paginas(pdf) > 8     # capa, sumário e oito capítulos
 
 
+@pytest.mark.pdf
 @pytest.mark.skipif(not tem_pdftotext(), reason="pdftotext (poppler-utils) não está instalado")
 def test_todos_os_titulos_aparecem_no_texto_do_pdf(livro_pronto):
     pasta, _ = livro_pronto
@@ -728,6 +733,7 @@ def pdf_do_formato(request, tmp_path_factory):
     return formato, pasta / "livro.pdf"
 
 
+@pytest.mark.pdf
 @pytest.mark.skipif(not tem_pdftotext(), reason="pdftotext (poppler-utils) não está instalado")
 def test_a_linha_impressa_tem_a_medida_do_formato(pdf_do_formato):
     formato, pdf = pdf_do_formato
@@ -777,6 +783,7 @@ class ProvedorBaguncado:
         return CAPITULO_BAGUNCADO
 
 
+@pytest.mark.pdf
 @pytest.mark.skipif(not tem_pdftotext(), reason="pdftotext (poppler-utils) não está instalado")
 def test_capitulo_com_markdown_baguncado_vira_pagina_de_livro(tmp_path, monkeypatch):
     pasta = tmp_path / "livro"

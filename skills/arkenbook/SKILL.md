@@ -25,7 +25,14 @@ Uma pasta é um livro. Os comandos rodam a partir da pasta desta skill.
 
 ## O que precisa estar instalado
 
-Python 3, e Node com o pacote `playwright` e o Chromium dele (só para o PDF). Se o navegador estiver em outro lugar, aponte a variável `PLAYWRIGHT_CHROMIUM` para o executável. Não há pacote Python para instalar.
+Python 3, e Node com o pacote `playwright` e o Chromium dele (só para o PDF). Não há pacote Python para instalar. Para o PDF, uma vez por máquina:
+
+```bash
+npm install -g playwright
+npx playwright install chromium
+```
+
+O `exportar` acha o Playwright instalado com `-g` sozinho (pergunta ao `npm root -g`). Se faltar o Node, o Playwright ou o Chromium, ele sai com `1` e uma linha que diz qual desses dois comandos rodar: repasse ao usuário. Se o navegador estiver em outro lugar, aponte a variável `PLAYWRIGHT_CHROMIUM` para o executável.
 
 ## A conversa antes do `novo`
 
@@ -84,7 +91,7 @@ python3 -I scripts/arkenbook.py exportar ~/livros/bolos --pdf --variacao marfim 
 - `--modelo-auxiliar` (opcional) é um modelo mais barato do mesmo provedor para o resumo e a ficha, duas chamadas curtas por capítulo; sem ele, tudo usa o `--modelo`. Com um modelo barato ali a conta cai mais ou menos pela metade. Sugira ao usuário um modelo pequeno da mesma lista.
 - `sumario --de ARQ` usa o mesmo formato de marcador do briefing (o texto antes do primeiro marcador é ignorado). Casa os capítulos pelo título: o texto já escrito acompanha o título, e um capítulo renomeado na mesma posição mantém o texto. Para cada renomeação com texto o comando imprime uma linha `capítulo N: "A" virou "C"…`: leia cada uma ao usuário e confirme que é uma renomeação e não a troca por um capítulo novo. O comando apaga os arquivos dos capítulos antigos que substituiu e lista cada um (`arquivo removido: …`); nunca toca em outro arquivo. Um arquivo sem nenhum marcador é recusado (código 2). Se o novo sumário apagaria texto já escrito, o comando recusa e nomeia os capítulos; `--descartar` aceita a perda (confirme com o usuário antes).
 - `verificar` lista, por capítulo, o que vale conferir: nome próprio que não está na ficha, termo escrito diferente do que a ficha fixou, pendência ainda aberta com o livro todo pronto, capítulo bem maior ou menor que os outros, resumo ou ficha fora do tamanho. Depois mostra as linhas do `avisos.log` (atualizações de resumo ou ficha que falharam). Mostre ao usuário e deixe-o decidir o que corrigir. A checagem de nomes é uma heurística e aponta a mais, principalmente em inglês (dias, meses, nacionalidades): cada achado é para conferir, não prova de erro.
-- `exportar` exige `--pdf` e ao menos um capítulo `pronto`. `--variacao` é a paleta e as fontes do estilo (padrão: a primeira); `--nivel` é o tamanho da letra: `pequeno`, `medio` ou `grande`. Ao fim, diz o número de páginas e, se algum capítulo não estava `pronto`, quantos ficaram de fora do PDF: repasse essa linha ao usuário.
+- `exportar` exige `--pdf` e ao menos um capítulo `pronto`. `--variacao` é a paleta e as fontes do estilo (padrão: a primeira); `--nivel` é o tamanho da letra: `pequeno`, `medio` ou `grande`; `--formato` (`celular`, `a4`, `a5`, `6x9`) troca o formato só nesta exportação, sem mudar o `livro.json`. O sumário numera cada capítulo pelo seu número no livro, mesmo quando alguns ficam de fora, e cada entrada leva ao capítulo no PDF. Um capítulo `pronto` cujo texto sumiu ou está vazio gera um aviso com o número e o título dele: diga ao usuário. Ao fim, diz o número de páginas e, se algum capítulo não estava `pronto`, quantos ficaram de fora do PDF: repasse essa linha ao usuário.
 
 **Códigos de saída:** `0` deu certo; `3` o `verificar` achou algo a conferir, ou o `continuidade.json` está ausente ou ilegível e o livro não pôde ser conferido por inteiro (não é falha); `2` erro de uso (argumento, arquivo ou pasta errados, chave ausente, provedor, estilo, formato, variação ou nível desconhecidos, livro sem capítulos, nada a exportar, `prompts.md` sem uma seção, outro `escrever` rodando na pasta); `1` falha do provedor ou da impressão; `130` interrompido. Em `1` sai uma linha com o código HTTP e, quando o provedor explica, o tipo e a mensagem de erro dele, com a chave trocada por `[chave]`; numa chave recusada (401 ou 403) o corpo da resposta nem é lido.
 
@@ -120,7 +127,7 @@ Se a memória não bate com o livro (`continuidade.json` sumiu ou está ilegíve
 
 ## Impressão
 
-`--impressao` serve para gráfica ou Amazon KDP: página branca e texto escuro, sem tinta de fundo, porque não há sangria. O formato é fixado no `novo`: o livro precisa ter sido criado em `6x9` ou `a5`, os tamanhos de brochura da KDP. Depois de imprimir, se a margem interna (medianiz) for menor do que a KDP exige para aquele número de páginas, o comando escreve um aviso com os dois valores; repasse ao usuário. Limites honestos:
+`--impressao` serve para gráfica ou Amazon KDP: página branca e texto preto, sem tinta de fundo, porque não há sangria. Em qualquer variação, a cor de destaque ou de apoio que ficaria clara demais no branco (contraste abaixo de 4,5:1) vira preto; as que passam continuam coloridas. O formato é fixado no `novo`: o livro precisa ter sido criado em `6x9` ou `a5`, os tamanhos de brochura da KDP. Depois de imprimir, se a margem interna (medianiz) for menor do que a KDP exige para aquele número de páginas, o comando escreve um aviso com os dois valores; repasse ao usuário. Limites honestos:
 
 - capítulos podem abrir em página esquerda;
 - não há título corrente no alto da página;

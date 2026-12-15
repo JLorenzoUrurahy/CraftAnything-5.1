@@ -68,7 +68,12 @@ Esta skill é a primeira implementação do motor descrito em [`docs/arkenbook/p
 ### Requisitos
 
 - Python 3. Não há pacote Python para instalar.
-- Node com o pacote `playwright` e o Chromium dele, só para o PDF.
+- Node com o pacote `playwright` e o Chromium dele, só para o PDF:
+
+```bash
+npm install -g playwright
+npx playwright install chromium
+```
 
 ### Usar
 
