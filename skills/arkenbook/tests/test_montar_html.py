@@ -437,6 +437,49 @@ def test_numero_seguido_de_ponto_que_nao_comeca_em_1_e_paragrafo(texto):
     assert saida.endswith("</p>")
 
 
+PASSOS = "1. Bata os ovos.\n\n2. Junte a farinha.\n\n3. Asse por 40 minutos."
+
+
+def test_itens_numerados_separados_por_linha_em_branco_sao_uma_lista_so():
+    assert _markdown(PASSOS, "T") == (
+        "<ol>\n<li>Bata os ovos.</li>\n<li>Junte a farinha.</li>\n<li>Asse por 40 minutos.</li>\n</ol>")
+
+
+def test_cinco_passos_com_linha_em_branco_entre_todos_sao_um_ol_de_cinco():
+    texto = "\n\n".join(f"{n}. Passo {n}." for n in range(1, 6))
+    saida = _markdown(texto, "T")
+    assert saida.count("<ol>") == 1 and saida.count("<li>") == 5 and "<p>" not in saida
+
+
+def test_itens_numerados_em_linhas_seguidas_continuam_uma_lista_so():
+    assert _markdown("1. A\n2. B\n3. C", "T") == "<ol>\n<li>A</li>\n<li>B</li>\n<li>C</li>\n</ol>"
+
+
+def test_lista_numerada_interrompida_por_paragrafo_nao_e_retomada():
+    assert _markdown("1. A\n\nUm comentário.\n\n2. B", "T") == (
+        "<ol>\n<li>A</li>\n</ol>\n<p>Um comentário.</p>\n<p>2. B</p>")
+
+
+def test_buraco_na_contagem_depois_de_linha_em_branco_e_paragrafo():
+    assert _markdown("1. A\n2. B\n\n4. D", "T") == "<ol>\n<li>A</li>\n<li>B</li>\n</ol>\n<p>4. D</p>"
+
+
+def test_numero_que_nao_e_1_depois_de_paragrafo_continua_paragrafo():
+    assert _markdown("Foi assim.\n\n12. Depois veio dezembro.", "T") == (
+        "<p>Foi assim.</p>\n<p>12. Depois veio dezembro.</p>")
+
+
+def test_numerado_fora_do_1_logo_depois_de_lista_de_marcadores_nao_gruda_no_ultimo_item():
+    assert _markdown("- farinha\n- ovos\n3. Asse.", "T") == (
+        "<ul>\n<li>farinha</li>\n<li>ovos</li>\n</ul>\n<p>3. Asse.</p>")
+
+
+def test_item_continuado_depois_de_linha_em_branco_sai_escapado():
+    saida = _markdown('1. Um.\n\n2. <script>alert("x")</script>', "T")
+    assert saida.count("<ol>") == 1 and saida.count("<li>") == 2 and "<script>" not in saida
+    assert "&lt;script&gt;" in saida and "&quot;x&quot;" in saida
+
+
 def test_item_aninhado_vira_item_comum_da_mesma_lista():
     assert _markdown("- um\n  - dentro\n- dois", "T") == "<ul>\n<li>um</li>\n<li>dentro</li>\n<li>dois</li>\n</ul>"
 

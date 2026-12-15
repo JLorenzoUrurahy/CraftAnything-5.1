@@ -187,7 +187,8 @@ def _repete_o_titulo(subtitulo: str, titulo: str) -> bool:
 def _markdown(texto: str, titulo: str = "") -> str:
     """O markdown que um modelo devolve, em HTML de livro. Escapa TUDO primeiro; só depois reconhece
     a marcação, linha a linha: # a ###### viram subtítulo (h2 ou h3, nunca h1), -, * e 1. viram lista
-    (sem aninhar: item recuado é item comum; a numerada só começa no 1), > vira citação, ---, *** e
+    (sem aninhar: item recuado é item comum; a numerada só começa no 1, e continua depois de linha em
+    branco se o item for o seguinte), > vira citação, ---, *** e
     * * * viram quebra de cena. Linha em branco separa parágrafos; quebra simples é espaço, salvo antes
     de travessão de diálogo. Um subtítulo que repete o título do capítulo, ou que é "Capítulo N…", sai
     quando está no alto ou logo depois de um primeiro parágrafo."""
@@ -195,6 +196,7 @@ def _markdown(texto: str, titulo: str = "") -> str:
     blocos: list = []          # ("titulo", nivel, texto) | ("p", [linhas]) | ("lista", tag, [itens])
     #                            | ("citacao", [[linhas]]) | ("cena",)
     aberto = None              # o bloco que ainda recebe linhas
+    ultimo_numero = None       # o número do último item da lista numerada que é o último bloco
 
     for linha in linhas:
         crua = linha.strip()
@@ -221,15 +223,26 @@ def _markdown(texto: str, titulo: str = "") -> str:
             continue
         item, numerado = _ITEM.fullmatch(linha), _ITEM_NUMERADO.fullmatch(linha)
         continua_numerada = aberto is not None and aberto[0] == "lista" and aberto[1] == "ol"
-        if numerado and not continua_numerada and int(numerado.group(1)) != 1:
+        # depois de linha em branco, o item continua a lista numerada que veio logo antes se for o seguinte
+        retoma = (numerado is not None and aberto is None and ultimo_numero is not None
+                  and bool(blocos) and blocos[-1][0] == "lista" and blocos[-1][1] == "ol"
+                  and int(numerado.group(1)) == ultimo_numero + 1)
+        recusado = False
+        if numerado and not continua_numerada and not retoma and int(numerado.group(1)) != 1:
             numerado = None   # "12. Depois veio dezembro." é frase: lista numerada só começa em 1
+            recusado = True
         if item or numerado:
             tag = "ul" if item else "ol"
-            if aberto is None or aberto[0] != "lista" or aberto[1] != tag:
+            if retoma:
+                aberto = blocos[-1]
+            elif aberto is None or aberto[0] != "lista" or aberto[1] != tag:
                 aberto = ("lista", tag, [])
                 blocos.append(aberto)
             aberto[2].append((item.group(1) if item else numerado.group(2)).strip())
+            ultimo_numero = int(numerado.group(1)) if numerado else None
             continue
+        if recusado and aberto is not None and aberto[0] == "lista":
+            aberto = None   # "3. Asse." logo depois de marcadores não é continuação do último item
         if _TRAVESSAO.match(linha) or aberto is None:
             aberto = ("p", [crua])
             blocos.append(aberto)
