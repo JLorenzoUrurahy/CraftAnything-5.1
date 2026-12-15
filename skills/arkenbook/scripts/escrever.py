@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
 """Laço de escrita capítulo a capítulo, com retomada.
 
-Cada capítulo é gravado em disco antes de o próximo começar; se o processo cair, rodar
-de novo continua do primeiro capítulo que não está "pronto", com o resumo e a ficha
-que estão em continuidade.json. Quem chama entrega um provedor já montado: este módulo
-não abre conexão nem toca em chave.
+continuidade.json guarda o resumo corrido, a ficha e a marca `ate_capitulo`: resumo e ficha cobrem os
+capítulos 1 até a marca. O laço percorre, em ordem, os capítulos acima da marca: escreve o que não está
+pronto, dobra o capítulo na memória (resumo e ficha) e avança a marca. Cada passo vai a disco antes do
+seguinte, então um processo morto em qualquer ponto perde no máximo a chamada que estava no ar, e rodar
+de novo continua dali. Quem chama entrega um provedor já montado: este módulo não abre conexão nem toca
+em chave.
 
 Só biblioteca padrão.
 """
+import os
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from continuidade import (ler_continuidade, ler_ficha, mensagens_de_ficha, mensagens_de_resumo,
-                          montar_mensagens, salvar_continuidade)
-from livro import carregar, salvar
+from continuidade import (Ficha, carregar_prompts, ler_ficha, ler_memoria, mensagens_de_ficha,
+                          mensagens_de_resumo, montar_mensagens, salvar_continuidade)
+from livro import carregar, salvar, salvar_capitulo, uma_linha
 from provedores import FalhaDoProvedor
 
 MAX_TOKENS_CAPITULO = 8000
@@ -20,64 +26,204 @@ MAX_TOKENS_RESUMO = 2000
 MAX_TOKENS_FICHA = 3000
 
 ARQUIVO_AVISOS = "avisos.log"
+ARQUIVO_TRAVA = "escrever.trava"
+TRAVA_RECENTE_SEGUNDOS = 10   # uma trava ainda sem PID e mais nova que isso é de quem acabou de criá-la
+
+
+class LivroOcupado(Exception):
+    """Outro escrever está rodando nesta pasta. `pid` é o dele, ou None se ainda não deu para ler."""
+
+    def __init__(self, pid: int | None):
+        super().__init__(pid)
+        self.pid = pid
+
+
+class PromptsInvalidos(Exception):
+    """referencias/prompts.md não tem uma seção que o escrever usa: nada foi pedido ao modelo."""
+
+
+@dataclass
+class Resultado:
+    escritos: list[int] = field(default_factory=list)   # capítulos escritos agora
+    dobrados: list[int] = field(default_factory=list)   # capítulos que entraram na memória agora
 
 
 def _avisar(pasta: Path, numero: int, aviso: str) -> None:
     """Anota um aviso numa linha de avisos.log. Só para diagnóstico: o subcomando verificar mostra as linhas."""
-    linha = " ".join(aviso.split())
     with (Path(pasta) / ARQUIVO_AVISOS).open("a", encoding="utf-8") as arquivo:
-        arquivo.write(f"capítulo {numero}: {linha}\n")
+        arquivo.write(f"capítulo {numero}: {uma_linha(aviso)}\n")
 
 
-def escrever_livro(pasta: Path, provedor, modelo: str, ao_progredir=None) -> None:
-    """Escreve os capítulos que ainda não estão prontos, um por vez e em ordem."""
-    pasta = Path(pasta)
-    livro = carregar(pasta)
-    ficha, resumo = ler_continuidade(pasta)
-    total = len(livro.capitulos)
+# --- a trava: um escrever por pasta -----------------------------------------------------------
 
-    for capitulo in sorted(livro.capitulos, key=lambda c: c.numero):
-        if capitulo.estado == "pronto":
-            continue
+def _pid_vivo(pid: int) -> bool:
+    if pid == os.getpid():
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:   # existe, mas é de outro usuário
+        return True
+    return True
 
-        capitulo.estado = "escrevendo"
-        capitulo.erro = ""
-        salvar(livro, pasta)
 
+def _ler_pid(caminho: Path) -> int | None:
+    try:
+        texto = caminho.read_text(encoding="utf-8").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    return int(texto) if texto.isdigit() and int(texto) > 0 else None
+
+
+@contextmanager
+def trava(pasta: Path, ao_avisar=None):
+    """Cria a trava da pasta (O_EXCL, com o PID dentro) e a remove ao sair, aconteça o que acontecer.
+
+    Trava de um processo que não existe mais é velha: é trocada, com um aviso. Trava de um processo vivo
+    levanta LivroOcupado e não é tocada."""
+    caminho = Path(pasta) / ARQUIVO_TRAVA
+    for tentativa in range(2):
         try:
-            texto = provedor.gerar(modelo, montar_mensagens(livro, capitulo.numero, resumo, ficha),
-                                   MAX_TOKENS_CAPITULO)
-            if not isinstance(texto, str) or not texto.strip():
-                raise FalhaDoProvedor("o modelo devolveu o capítulo vazio")
-        except FalhaDoProvedor as falha:
-            capitulo.estado = "erro"
-            capitulo.erro = str(falha)
-            salvar(livro, pasta)
+            descritor = os.open(caminho, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            pid = _ler_pid(caminho)
+            if tentativa or (pid is not None and _pid_vivo(pid)):
+                raise LivroOcupado(pid) from None
+            if pid is None:
+                try:
+                    if time.time() - caminho.stat().st_mtime < TRAVA_RECENTE_SEGUNDOS:
+                        raise LivroOcupado(None) from None
+                except FileNotFoundError:
+                    pass
+            try:
+                caminho.unlink()
+            except FileNotFoundError:
+                pass
+            if ao_avisar:
+                quem = f"do processo {pid}, que não existe mais" if pid else "sem um PID legível"
+                ao_avisar(f"A trava {ARQUIVO_TRAVA} era {quem}: foi trocada por uma nova.")
+            continue
+        with os.fdopen(descritor, "w", encoding="utf-8") as arquivo:
+            arquivo.write(str(os.getpid()))
+        break
+    try:
+        yield
+    finally:
+        try:
+            caminho.unlink()
+        except FileNotFoundError:
+            pass
+
+
+# --- de onde a memória parte --------------------------------------------------------------------
+
+def _prontos_do_comeco(capitulos) -> int:
+    ate = 0
+    for capitulo in capitulos:
+        if capitulo.estado != "pronto":
+            break
+        ate = capitulo.numero
+    return ate
+
+
+def _ponto_de_partida(pasta: Path, capitulos, ao_avisar) -> tuple[Ficha, str, int]:
+    """(ficha, resumo, marca) de onde o laço parte. Memória incoerente com o livro recomeça do zero."""
+    memoria = ler_memoria(pasta)
+    prontos = sum(1 for c in capitulos if c.estado == "pronto")
+    if memoria.problema is None and memoria.ate_capitulo is None:   # arquivo antigo, sem a marca
+        return memoria.ficha, memoria.resumo, _prontos_do_comeco(capitulos)
+    ate = memoria.ate_capitulo or 0
+    coerente = (memoria.problema is None and ate <= len(capitulos)
+                and all(c.estado == "pronto" for c in capitulos if c.numero <= ate))
+    if coerente and ate > 0:
+        return memoria.ficha, memoria.resumo, ate
+    if prontos and ao_avisar:
+        ao_avisar(f"A memória do livro (resumo e ficha) vai ser refeita desde o capítulo 1, relendo "
+                  f"{prontos} {'capítulo pronto' if prontos == 1 else 'capítulos prontos'}: custa duas "
+                  f"chamadas curtas ao modelo por capítulo.")
+    return Ficha(), "", 0
+
+
+# --- o laço ---------------------------------------------------------------------------------------
+
+def _escrever_capitulo(pasta, livro, capitulo, provedor, modelo, resumo, ficha) -> bool:
+    """Escreve um capítulo. Devolve False se o provedor falhou (o capítulo fica em erro)."""
+    capitulo.estado = "escrevendo"
+    capitulo.erro = ""
+    salvar(livro, pasta, textos=False)
+    try:
+        texto = provedor.gerar(modelo, montar_mensagens(livro, capitulo.numero, resumo, ficha),
+                               MAX_TOKENS_CAPITULO)
+        if not isinstance(texto, str) or not texto.strip():
+            raise FalhaDoProvedor("o modelo devolveu o capítulo vazio")
+    except FalhaDoProvedor as falha:
+        capitulo.estado = "erro"
+        capitulo.erro = str(falha)
+        salvar(livro, pasta, textos=False)
+        return False
+    capitulo.texto = texto
+    capitulo.estado = "pronto"
+    salvar_capitulo(capitulo, pasta)      # o capítulo é o que custou dinheiro: vai a disco antes do resto
+    salvar(livro, pasta, textos=False)
+    return True
+
+
+def _dobrar(pasta, capitulo, provedor, modelo, resumo, ficha, prompts) -> tuple[str, Ficha]:
+    """Leva o capítulo ao resumo e à ficha. Uma resposta ruim fica no avisos.log e o valor anterior fica."""
+    texto = capitulo.texto
+    try:
+        novo = provedor.gerar(modelo, mensagens_de_resumo(resumo, texto, prompt=prompts["resumo"]),
+                              MAX_TOKENS_RESUMO)
+        if isinstance(novo, str) and novo.strip():
+            resumo = novo.strip()
+        else:
+            _avisar(pasta, capitulo.numero, "resumo vazio; resumo anterior mantido")
+    except FalhaDoProvedor as falha:
+        _avisar(pasta, capitulo.numero, f"falha ao resumir ({falha}); resumo anterior mantido")
+
+    try:
+        bruto = provedor.gerar(modelo, mensagens_de_ficha(ficha, texto, prompt=prompts["ficha"]),
+                               MAX_TOKENS_FICHA)
+        ficha, aviso = ler_ficha(bruto, ficha)
+        if aviso:
+            _avisar(pasta, capitulo.numero, aviso)
+    except FalhaDoProvedor as falha:
+        _avisar(pasta, capitulo.numero, f"falha ao atualizar a ficha ({falha}); ficha anterior mantida")
+    return resumo, ficha
+
+
+def escrever_livro(pasta: Path, provedor, modelo: str, ao_progredir=None, *, ao_avisar=None) -> Resultado:
+    """Escreve os capítulos que faltam e leva à memória os que ela ainda não cobre, em ordem.
+
+    `ao_progredir(numero, total, estado)` é chamado ao fim de cada capítulo, com estado "pronto"
+    (escrito agora), "memoria" (já estava pronto e só entrou na memória) ou "erro". `ao_avisar(linha)`
+    recebe as frases para o usuário (por exemplo, que a memória vai ser refeita)."""
+    pasta = Path(pasta)
+    try:
+        prompts = carregar_prompts()   # antes da primeira chamada paga
+    except ValueError as erro:
+        raise PromptsInvalidos(str(erro)) from None
+    livro = carregar(pasta)
+    capitulos = sorted(livro.capitulos, key=lambda c: c.numero)
+    total = len(capitulos)
+    ficha, resumo, ate = _ponto_de_partida(pasta, capitulos, ao_avisar)
+    resultado = Resultado()
+
+    for capitulo in capitulos:
+        if capitulo.numero <= ate:
+            continue
+        escrito_agora = capitulo.estado != "pronto"
+        if escrito_agora and not _escrever_capitulo(pasta, livro, capitulo, provedor, modelo, resumo, ficha):
             if ao_progredir:
                 ao_progredir(capitulo.numero, total, "erro")
             break  # o próximo capítulo depende deste: seguir deixaria um buraco no livro
 
-        capitulo.texto = texto
-        capitulo.estado = "pronto"
-        salvar(livro, pasta)  # o capítulo é o que custou dinheiro: vai a disco antes do resto
-
-        try:
-            novo = provedor.gerar(modelo, mensagens_de_resumo(resumo, texto), MAX_TOKENS_RESUMO)
-            if isinstance(novo, str) and novo.strip():
-                resumo = novo.strip()
-            else:
-                _avisar(pasta, capitulo.numero, "resumo vazio; resumo anterior mantido")
-        except FalhaDoProvedor as falha:
-            _avisar(pasta, capitulo.numero, f"falha ao resumir ({falha}); resumo anterior mantido")
-
-        try:
-            bruto = provedor.gerar(modelo, mensagens_de_ficha(ficha, texto), MAX_TOKENS_FICHA)
-            ficha, aviso = ler_ficha(bruto, ficha)
-            if aviso:
-                _avisar(pasta, capitulo.numero, aviso)
-        except FalhaDoProvedor as falha:
-            _avisar(pasta, capitulo.numero, f"falha ao atualizar a ficha ({falha}); ficha anterior mantida")
-
-        salvar_continuidade(pasta, ficha, resumo)
+        resumo, ficha = _dobrar(pasta, capitulo, provedor, modelo, resumo, ficha, prompts)
+        # a marca avança porque o dobrar foi tentado: uma ficha ilegível não é paga de novo a cada rodada
+        ate = capitulo.numero
+        salvar_continuidade(pasta, ficha, resumo, ate_capitulo=ate)
+        (resultado.escritos if escrito_agora else resultado.dobrados).append(capitulo.numero)
         if ao_progredir:
-            ao_progredir(capitulo.numero, total, "pronto")
+            ao_progredir(capitulo.numero, total, "pronto" if escrito_agora else "memoria")
+    return resultado

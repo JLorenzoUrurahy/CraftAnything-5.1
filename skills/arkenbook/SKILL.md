@@ -5,7 +5,16 @@ description: Use quando o usuário pedir para escrever um livro, eBook ou capít
 
 # ArkenBook: escrever um livro e imprimir em PDF
 
-Uma pasta é um livro: `livro.json` (metadados e lista de capítulos) e `capitulos/NN-titulo.md` (o texto de cada um). Os comandos rodam a partir da pasta desta skill.
+Uma pasta é um livro. Os comandos rodam a partir da pasta desta skill.
+
+## O que fica na pasta do livro
+
+- `livro.json`: título, autor, idioma, estilo, formato, briefing global e a lista de capítulos com o estado de cada um (`pendente`, `escrevendo`, `pronto`, `erro`). O texto não fica aqui.
+- `capitulos/NN-titulo.md`: o texto de cada capítulo pronto.
+- `continuidade.json`: a memória do livro, isto é, o resumo corrido, a ficha (personagens, lugares, termos, fatos, pendências) e até que capítulo os dois cobrem. **Nunca apague nem edite este arquivo à mão**: sem ele o `escrever` precisa reler o livro inteiro para refazê-lo, e isso custa dinheiro.
+- `avisos.log`: as atualizações de resumo ou ficha que falharam enquanto o livro era escrito.
+- `livro.pdf`: o PDF do último `exportar`.
+- `escrever.trava`: só existe enquanto um `escrever` roda; guarda o PID dele. Some sozinha ao fim.
 
 ## Regras
 
@@ -78,9 +87,24 @@ python3 -I scripts/arkenbook.py exportar ~/livros/bolos --pdf --variacao marfim 
 
 **Códigos de saída:** `0` deu certo; `3` o `verificar` achou algo a conferir (não é falha); `2` erro de uso (argumento, arquivo ou pasta errados, chave ausente, provedor, estilo, formato, variação ou nível desconhecidos, livro sem capítulos, nada a exportar); `1` falha do provedor ou da impressão. Em `1` a mensagem do provedor aparece, sem a chave.
 
+## Rodar o `escrever`
+
+Um livro de verdade leva muito mais que alguns minutos, e um comando em primeiro plano é morto aos 2 minutos (10 no máximo). Rode o `escrever` **em segundo plano** (`run_in_background` da ferramenta Bash) e acompanhe com `status`, que lê o disco e não interfere. Cada linha de progresso (`capítulo N de T`) sai na hora.
+
+- **Nunca rode dois `escrever` na mesma pasta.** O segundo recusa (código `2`) e diz o PID do que está rodando.
+- **Interromper é seguro.** Cada capítulo vai a disco assim que chega, e a memória do livro avança capítulo a capítulo. Uma queda, um Ctrl-C (código `130`) ou um processo morto perde no máximo a chamada que estava no ar. Para retomar, rode o mesmo comando.
+
 ## Retomada
 
-Rodar `escrever` de novo continua de onde parou: não reescreve nada que esteja `pronto` (já foi pago) e tenta outra vez o capítulo em `erro`. Se todos já estão prontos, sai com `0` e não escreve nada. Após uma queda, um limite de uso ou uma chave que expirou, basta corrigir a causa e repetir o mesmo comando.
+Rodar `escrever` de novo continua de onde parou: não reescreve nada que esteja `pronto` (já foi pago), tenta outra vez o capítulo em `erro` e termina a memória de um capítulo pronto que ainda não entrou nela. Se está tudo pronto e na memória, sai com `0` e não escreve nada. Após uma queda, um limite de uso ou uma chave que expirou, basta corrigir a causa e repetir o mesmo comando.
+
+Se a memória não bate com o livro (`continuidade.json` sumiu ou está ilegível, ou um capítulo que ela cobre deixou de estar pronto), o `escrever` avisa numa linha e a refaz desde o capítulo 1, relendo cada capítulo pronto: **duas chamadas curtas ao modelo por capítulo**. Nada já escrito é reescrito.
+
+## O que pode ser editado à mão
+
+- O texto de um capítulo, em `capitulos/NN-titulo.md`, **só quando nenhum `escrever` está rodando**. A memória do livro não relê a edição; se a mudança importa para os capítulos seguintes (um nome, um fato), avise o usuário.
+- Em `livro.json`: `titulo`, `autor` e `briefing` a qualquer momento entre comandos; o `prompt` de um capítulo ainda não escrito; e o `estado` de um capítulo, como abaixo. A lista de capítulos se troca com `sumario --de`, nunca à mão.
+- Não há subcomando `refazer`. Para refazer um capítulo, ponha o `estado` dele em `pendente` em `livro.json` e rode `escrever`. Como a memória já cobria esse capítulo, ela é refeita desde o capítulo 1 (duas chamadas curtas por capítulo pronto) e depois o capítulo é reescrito (uma chamada longa). **Diga esse custo ao usuário antes de fazer isso.**
 
 ## Impressão
 

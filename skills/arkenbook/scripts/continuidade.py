@@ -15,11 +15,12 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from livro import Livro
+from livro import Livro, gravar_atomico
 
 ARQUIVO_PROMPTS = Path(__file__).resolve().parent.parent / "referencias" / "prompts.md"
 MARCADOR_PROMPT = "## PROMPT:"
 ARQUIVO_CONTINUIDADE = "continuidade.json"
+PROMPTS_DO_LIVRO = ("resumo", "ficha")   # as seções que um escrever usa, carregadas antes da 1a chamada
 
 CAMPOS_DICT = ("personagens", "lugares", "termos", "estilo")
 CAMPOS_LISTA = ("fatos", "pendencias")
@@ -110,14 +111,12 @@ def cauda(texto: str, palavras: int = 200) -> str:
     return " ".join(texto.split()[-palavras:])
 
 
-def carregar_prompt(nome: str, arquivo: Path | None = None) -> str:
-    """Lê de referencias/prompts.md a seção `## PROMPT: <nome>`."""
-    arquivo = Path(arquivo) if arquivo else ARQUIVO_PROMPTS
+def _ler_secoes(arquivo: Path) -> dict[str, str]:
     try:
         conteudo = arquivo.read_text(encoding="utf-8")
-    except OSError as erro:
-        raise ValueError(f"Não consegui ler o arquivo de prompts '{arquivo}' "
-                         f"(seção '{nome}'): {erro.strerror or erro}") from erro
+    except (OSError, UnicodeDecodeError) as erro:
+        motivo = getattr(erro, "strerror", None) or erro.__class__.__name__
+        raise ValueError(f"Não consegui ler o arquivo de prompts '{arquivo}': {motivo}") from None
     secoes: dict[str, list[str]] = {}
     atual = None
     for linha in conteudo.splitlines():
@@ -126,11 +125,26 @@ def carregar_prompt(nome: str, arquivo: Path | None = None) -> str:
             secoes[atual] = []
         elif atual is not None:
             secoes[atual].append(linha)
-    texto = "\n".join(secoes.get(nome, [])).strip()
-    if not texto:
-        raise ValueError(f"O arquivo de prompts '{arquivo}' não tem a seção "
-                         f"'{MARCADOR_PROMPT} {nome}' (ou ela está vazia).")
-    return texto
+    return {nome: "\n".join(linhas).strip() for nome, linhas in secoes.items()}
+
+
+def carregar_prompts(nomes=PROMPTS_DO_LIVRO, arquivo: Path | None = None) -> dict[str, str]:
+    """Lê de uma vez as seções `## PROMPT: <nome>` pedidas. Uma que falte ou esteja vazia é ValueError,
+    com o nome dela: quem escreve o livro chama isto antes da primeira chamada paga."""
+    arquivo = Path(arquivo) if arquivo else ARQUIVO_PROMPTS
+    secoes = _ler_secoes(arquivo)
+    prompts = {}
+    for nome in nomes:
+        if not secoes.get(nome):
+            raise ValueError(f"O arquivo de prompts '{arquivo}' não tem a seção "
+                             f"'{MARCADOR_PROMPT} {nome}' (ou ela está vazia).")
+        prompts[nome] = secoes[nome]
+    return prompts
+
+
+def carregar_prompt(nome: str, arquivo: Path | None = None) -> str:
+    """Lê de referencias/prompts.md a seção `## PROMPT: <nome>`."""
+    return carregar_prompts((nome,), arquivo)[nome]
 
 
 def _serializar(ficha: Ficha) -> str:
@@ -160,39 +174,68 @@ def montar_mensagens(livro: Livro, numero: int, resumo: str, ficha: Ficha) -> li
     ]
 
 
-def mensagens_de_resumo(resumo_atual: str, texto_novo: str) -> list[dict]:
+def mensagens_de_resumo(resumo_atual: str, texto_novo: str, *, prompt: str | None = None) -> list[dict]:
     """Mensagens que pedem ao modelo o novo resumo corrido, que substitui o atual."""
     return [
-        {"papel": "sistema", "texto": carregar_prompt("resumo")},
+        {"papel": "sistema", "texto": prompt or carregar_prompt("resumo")},
         {"papel": "usuario",
          "texto": f"RESUMO ATUAL\n{resumo_atual.strip() or '(vazio)'}\n\nCAPÍTULO NOVO\n{texto_novo}"},
     ]
 
 
-def mensagens_de_ficha(ficha: Ficha, texto_novo: str) -> list[dict]:
-    """Mensagens que pedem ao modelo a ficha inteira atualizada, em JSON."""
+def mensagens_de_ficha(ficha: Ficha, texto_novo: str, *, prompt: str | None = None) -> list[dict]:
+    """Mensagens que pedem ao modelo o que o capítulo novo acrescentou à ficha, em JSON."""
     return [
-        {"papel": "sistema", "texto": carregar_prompt("ficha")},
+        {"papel": "sistema", "texto": prompt or carregar_prompt("ficha")},
         {"papel": "usuario", "texto": f"FICHA ATUAL\n{_serializar(ficha)}\n\nCAPÍTULO NOVO\n{texto_novo}"},
     ]
 
 
+@dataclass
+class Memoria:
+    """O que continuidade.json guarda: a ficha e o resumo cobrem os capítulos 1 a `ate_capitulo`.
+
+    `ate_capitulo` é None num arquivo antigo, gravado antes de existir a marca. `problema` é None quando
+    o arquivo existe e tem a forma certa; senão diz o que houve ("não existe" ou "está ilegível"), e a
+    ficha e o resumo vêm vazios."""
+    ficha: Ficha
+    resumo: str
+    ate_capitulo: int | None
+    problema: str | None = None
+
+
+def ler_memoria(pasta: Path) -> Memoria:
+    """Lê continuidade.json. É o único lugar que confere a forma do arquivo."""
+    try:
+        texto = (Path(pasta) / ARQUIVO_CONTINUIDADE).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return Memoria(Ficha(), "", None, "não existe")
+    except (OSError, UnicodeDecodeError):
+        return Memoria(Ficha(), "", None, "está ilegível")
+    ilegivel = Memoria(Ficha(), "", None, "está ilegível")
+    try:
+        dados = json.loads(texto)
+    except (ValueError, RecursionError):
+        return ilegivel
+    if not (isinstance(dados, dict) and isinstance(dados.get("ficha"), dict)
+            and isinstance(dados.get("resumo"), str)):
+        return ilegivel
+    ate = dados.get("ate_capitulo")
+    if "ate_capitulo" in dados and not (type(ate) is int and ate >= 0):
+        return ilegivel
+    ficha, _ = _mesclar(dados["ficha"], Ficha())
+    return Memoria(ficha, dados["resumo"], ate)
+
+
 def ler_continuidade(pasta: Path) -> tuple[Ficha, str]:
     """Lê ficha e resumo da pasta do livro. Ausente ou corrompido: ficha vazia, resumo vazio."""
-    try:
-        dados = json.loads((Path(pasta) / ARQUIVO_CONTINUIDADE).read_text(encoding="utf-8"))
-        ficha_bruta, resumo = dados["ficha"], dados["resumo"]
-        if not isinstance(ficha_bruta, dict) or not isinstance(resumo, str):
-            return Ficha(), ""
-    except (OSError, ValueError, KeyError, TypeError, RecursionError):
-        return Ficha(), ""
-    ficha, _ = _mesclar(ficha_bruta, Ficha())
-    return ficha, resumo
+    memoria = ler_memoria(pasta)
+    return memoria.ficha, memoria.resumo
 
 
-def salvar_continuidade(pasta: Path, ficha: Ficha, resumo: str) -> None:
-    """Grava ficha e resumo em continuidade.json, criando a pasta se preciso."""
-    pasta = Path(pasta)
-    pasta.mkdir(parents=True, exist_ok=True)
-    conteudo = json.dumps({"ficha": asdict(ficha), "resumo": resumo}, ensure_ascii=False, indent=2)
-    (pasta / ARQUIVO_CONTINUIDADE).write_text(conteudo, encoding="utf-8")
+def salvar_continuidade(pasta: Path, ficha: Ficha, resumo: str, *, ate_capitulo: int | None = None) -> None:
+    """Grava ficha, resumo e a marca (até que capítulo eles cobrem) em continuidade.json, de uma vez."""
+    dados = {"ficha": asdict(ficha), "resumo": resumo}
+    if ate_capitulo is not None:
+        dados["ate_capitulo"] = ate_capitulo
+    gravar_atomico(Path(pasta) / ARQUIVO_CONTINUIDADE, json.dumps(dados, ensure_ascii=False, indent=2))

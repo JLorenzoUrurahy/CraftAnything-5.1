@@ -2,9 +2,10 @@
 """Linha de comando do ArkenBook: novo, sumario, modelos, escrever, status, verificar, exportar.
 
 Códigos de saída: 0 deu certo; 3 o verificar achou algo a conferir ou não pôde conferir tudo;
-2 erro de uso (argumento, arquivo, pasta, chave, opção desconhecida, nada a fazer); 1 falha do
-provedor ou da impressão. A saída normal vai para o stdout e cada erro para o stderr, em uma
-linha. Nunca imprime o valor de uma variável de ambiente. Só biblioteca padrão.
+2 erro de uso (argumento, arquivo, pasta, chave, opção desconhecida, nada a fazer, outro escrever
+rodando na mesma pasta); 1 falha do provedor ou da impressão; 130 interrompido (Ctrl-C). A saída
+normal vai para o stdout e cada erro para o stderr, em uma linha. Nunca imprime o valor de uma
+variável de ambiente. Só biblioteca padrão.
 """
 import argparse
 import json
@@ -19,8 +20,8 @@ if str(PASTA_DOS_SCRIPTS) not in sys.path:
 
 import briefing  # noqa: E402
 import provedores  # noqa: E402
-from continuidade import ARQUIVO_CONTINUIDADE, Ficha, ler_continuidade  # noqa: E402
-from escrever import ARQUIVO_AVISOS, escrever_livro  # noqa: E402
+from continuidade import ARQUIVO_CONTINUIDADE, Ficha, ler_memoria, salvar_continuidade  # noqa: E402
+from escrever import ARQUIVO_AVISOS, LivroOcupado, PromptsInvalidos, escrever_livro, trava  # noqa: E402
 from imprimir import FalhaNaImpressao, aviso_de_medianiz, contar_paginas, imprimir_pdf  # noqa: E402
 from livro import Capitulo, Livro, carregar, caminho_capitulo, salvar  # noqa: E402
 from montar_html import FORMATOS, NIVEIS, montar  # noqa: E402
@@ -166,8 +167,14 @@ def _trocar_sumario(pasta: Path, livro: Livro, arquivo: str, descartar: bool) ->
     for antigo, j in zip(antigos, par):
         if j is not None:
             capitulos[j].estado, capitulos[j].texto, capitulos[j].erro = antigo.estado, antigo.texto, antigo.erro
+            capitulos[j].cortado = antigo.cortado
+    # a memória cobre os capítulos prontos em ordem: se um deles saiu ou mudou de número, ela não vale mais
+    memoria_mudou = any(antigo.estado == "pronto" and (j is None or j != antigo.numero - 1)
+                        for antigo, j in zip(antigos, par))
     livro.capitulos = capitulos
     salvar(livro, pasta)
+    if memoria_mudou:
+        salvar_continuidade(pasta, Ficha(), "", ate_capitulo=0)
 
     if marcadores and texto[:marcadores.start()].strip():
         print(f"O texto antes do primeiro marcador de {arquivo} foi ignorado.")
@@ -180,6 +187,9 @@ def _trocar_sumario(pasta: Path, livro: Livro, arquivo: str, descartar: bool) ->
     for capitulo in perdidos:
         print(f'texto descartado: capítulo {capitulo.numero} "{capitulo.titulo}"')
     _apagar_arquivos_substituidos(livro, pasta, caminhos_antigos)
+    if memoria_mudou:
+        print("Os capítulos já escritos mudaram de lugar ou saíram: o próximo escrever vai refazer a memória "
+              "do livro (resumo e ficha), com duas chamadas curtas ao modelo por capítulo pronto.")
     print(f"{_plural(len(capitulos), 'capítulo', 'capítulos')} no sumário.")
     return 0
 
@@ -220,27 +230,40 @@ def comando_escrever(args) -> int:
     provedor = _criar_provedor(args.provedor)
     if not livro.capitulos:
         raise ErroDeUso("o livro não tem capítulos; rode sumario PASTA --de ARQ")
-    if all(c.estado == "pronto" for c in livro.capitulos):
-        print(f"Os {len(livro.capitulos)} capítulos já estão prontos; nada foi escrito.")
-        return 0
+
+    def dizer(linha: str, **kwargs) -> None:
+        print(linha, flush=True, **kwargs)   # o comando roda em segundo plano e é lido enquanto roda
 
     def ao_progredir(numero: int, total: int, estado: str) -> None:
         if estado == "pronto":
-            print(f"capítulo {numero} de {total}", flush=True)
+            dizer(f"capítulo {numero} de {total}")
+        elif estado == "memoria":
+            dizer(f"capítulo {numero} de {total}: já estava pronto, entrou na memória do livro")
 
     try:
-        escrever_livro(pasta, provedor, args.modelo, ao_progredir)
+        with trava(pasta, ao_avisar=dizer):
+            resultado = escrever_livro(pasta, provedor, args.modelo, ao_progredir, ao_avisar=dizer)
+    except LivroOcupado as ocupado:
+        quem = f"o processo {ocupado.pid}" if ocupado.pid else "outro processo"
+        raise ErroDeUso(f"{quem} já está escrevendo este livro; acompanhe com status e não rode dois "
+                        "escrever na mesma pasta") from None
+    except PromptsInvalidos as erro:
+        raise ErroDeUso(f"{erro} Nada foi pedido ao modelo.") from None
     except provedores.FalhaDoProvedor as falha:
-        print(f"erro: {falha}", file=sys.stderr)
+        dizer(f"erro: {falha}", file=sys.stderr)
         return 1
 
-    com_erro = [c for c in carregar(pasta).capitulos if c.estado == "erro"]
+    livro = carregar(pasta)
+    if not resultado.escritos and not resultado.dobrados and all(c.estado == "pronto" for c in livro.capitulos):
+        dizer(f"Os {len(livro.capitulos)} capítulos já estão prontos; nada foi escrito.")
+        return 0
+    com_erro = [c for c in livro.capitulos if c.estado == "erro"]
     for capitulo in com_erro:
-        print(f"erro no capítulo {capitulo.numero}: {capitulo.erro}", file=sys.stderr)
+        dizer(f"erro no capítulo {capitulo.numero}: {capitulo.erro}", file=sys.stderr)
     if com_erro:
-        print("Rode escrever de novo para continuar de onde parou.", file=sys.stderr)
+        dizer("Rode escrever de novo para continuar de onde parou.", file=sys.stderr)
         return 1
-    print("Todos os capítulos estão prontos.")
+    dizer("Todos os capítulos estão prontos.")
     return 0
 
 
@@ -300,20 +323,6 @@ def _limpar(texto: str) -> str:
     return limpo
 
 
-def _continuidade_legivel(pasta: str) -> str | None:
-    """None se continuidade.json existe e tem a forma que ler_continuidade aceita; senão, o motivo."""
-    try:
-        dados = json.loads((Path(pasta) / ARQUIVO_CONTINUIDADE).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return "não existe"
-    except (OSError, ValueError, RecursionError):
-        return "está ilegível"
-    if not (isinstance(dados, dict) and isinstance(dados.get("ficha"), dict)
-            and isinstance(dados.get("resumo"), str)):
-        return "está ilegível"
-    return None
-
-
 def _imprimir_achados(achados) -> None:
     print(f"{_plural(len(achados), 'ponto a conferir', 'pontos a conferir')}:")
     capitulo_atual = None
@@ -335,7 +344,8 @@ def _imprimir_avisos(pasta: str) -> None:
 
 def comando_verificar(args) -> int:
     livro = _carregar_livro(args.pasta)
-    problema = _continuidade_legivel(args.pasta)
+    memoria = ler_memoria(Path(args.pasta))
+    problema = memoria.problema
     if problema == "não existe" and not any(c.estado == "pronto" for c in livro.capitulos):
         print("Nada a verificar ainda: nenhum capítulo está pronto.")
         _imprimir_avisos(args.pasta)
@@ -348,8 +358,7 @@ def comando_verificar(args) -> int:
             _imprimir_achados(achados)
         _imprimir_avisos(args.pasta)
         return CODIGO_COM_ACHADOS   # o livro não pôde ser verificado por inteiro
-    ficha, resumo = ler_continuidade(Path(args.pasta))
-    achados = verificar(livro, ficha, resumo)
+    achados = verificar(livro, memoria.ficha, memoria.resumo)
     if achados:
         _imprimir_achados(achados)
     else:
@@ -467,6 +476,9 @@ def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     try:
         return args.funcao(args)
+    except KeyboardInterrupt:
+        print("interrompido; rode o mesmo comando para retomar", file=sys.stderr, flush=True)
+        return 130
     except ErroDeUso as erro:
         print(f"erro: {erro}", file=sys.stderr)
         return 2

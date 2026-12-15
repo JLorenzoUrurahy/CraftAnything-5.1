@@ -26,6 +26,14 @@ class FalhaDoProvedor(Exception):
     """O provedor recusou, não respondeu ou respondeu em formato inesperado."""
 
 
+def _gravavel(texto):
+    """Texto do modelo pronto para ir a disco: um par de substitutos UTF-16 vira o caractere que ele
+    forma e um substituto solitário (que o JSON permite e o UTF-8 não codifica) vira U+FFFD."""
+    if not isinstance(texto, str):
+        return texto
+    return texto.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
 def _pedir(url: str, corpo: dict | None, cabecalhos: dict) -> dict:
     """Única função que abre conexão. POST com JSON, ou GET se `corpo` for None."""
     dados = None if corpo is None else json.dumps(corpo).encode("utf-8")
@@ -69,6 +77,9 @@ class Provedor:
                 f"{self.nome} falhou ({type(erro).__name__})") from None
 
     def gerar(self, modelo: str, mensagens: list[dict], max_tokens: int) -> str:
+        return _gravavel(self._gerar(modelo, mensagens, max_tokens))
+
+    def _gerar(self, modelo: str, mensagens: list[dict], max_tokens: int) -> str:
         raise NotImplementedError
 
     def listar_modelos(self) -> list[str]:
@@ -84,7 +95,7 @@ class OpenAI(Provedor):
         return {"Authorization": f"Bearer {self._chave}",
                 "Content-Type": "application/json"}
 
-    def gerar(self, modelo, mensagens, max_tokens):
+    def _gerar(self, modelo, mensagens, max_tokens):
         papeis = {"sistema": "system", "usuario": "user"}
         corpo = {
             "model": modelo,
@@ -111,7 +122,7 @@ class Anthropic(Provedor):
                 "anthropic-version": "2023-06-01",
                 "Content-Type": "application/json"}
 
-    def gerar(self, modelo, mensagens, max_tokens):
+    def _gerar(self, modelo, mensagens, max_tokens):
         sistema = "\n\n".join(m["texto"] for m in mensagens if m["papel"] == "sistema")
         corpo = {
             "model": modelo,
@@ -139,7 +150,7 @@ class Google(Provedor):
     def _cabecalhos(self):
         return {"Content-Type": "application/json"}
 
-    def gerar(self, modelo, mensagens, max_tokens):
+    def _gerar(self, modelo, mensagens, max_tokens):
         sistema = "\n\n".join(m["texto"] for m in mensagens if m["papel"] == "sistema")
         corpo = {
             "contents": [{"role": "user", "parts": [{"text": m["texto"]}]}

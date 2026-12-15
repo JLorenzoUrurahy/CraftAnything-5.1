@@ -48,3 +48,52 @@ def test_salvar_grava_os_md_antes_do_json(tmp_path, monkeypatch):
         pass
     assert (tmp_path / "capitulos" / "01-um.md").read_text(encoding="utf-8") == "texto pago"
     assert not (tmp_path / "livro.json").exists()
+
+
+# --- gravação atômica (A1) -----------------------------------------------------------------
+
+def test_gravar_atomico_falha_no_replace_mantem_o_anterior_e_nao_deixa_temporario(tmp_path, monkeypatch):
+    import livro as modulo
+    destino = tmp_path / "livro.json"
+    destino.write_text("anterior", encoding="utf-8")
+
+    def quebra(*args):
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(modulo.os, "replace", quebra)
+    try:
+        modulo.gravar_atomico(destino, "novo")
+    except OSError:
+        pass
+    assert destino.read_text(encoding="utf-8") == "anterior"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["livro.json"]
+
+
+def test_gravar_atomico_texto_que_nao_codifica_nao_toca_no_disco(tmp_path):
+    import livro as modulo
+    destino = tmp_path / "01-um.md"
+    destino.write_text("anterior", encoding="utf-8")
+    try:
+        modulo.gravar_atomico(destino, "texto com \ud83d solto")
+    except UnicodeEncodeError:
+        pass
+    assert destino.read_text(encoding="utf-8") == "anterior"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["01-um.md"]
+
+
+def test_salvar_sem_textos_grava_so_o_json(tmp_path):
+    livro = Livro("T", "A", "pt", "editorial-classico", "6x9", "b",
+                  [Capitulo(1, "Um", "p", "pronto", "texto em memória")])
+    salvar(livro, tmp_path)
+    (tmp_path / "capitulos" / "01-um.md").write_text("editado à mão", encoding="utf-8")
+    livro.capitulos[0].erro = "x"
+    salvar(livro, tmp_path, textos=False)
+    assert (tmp_path / "capitulos" / "01-um.md").read_text(encoding="utf-8") == "editado à mão"
+    assert carregar(tmp_path).capitulos[0].erro == "x"
+
+
+def test_salvar_capitulo_grava_so_aquele_capitulo(tmp_path):
+    from livro import salvar_capitulo
+    capitulo = Capitulo(2, "Dois", "p", "pronto", "texto dois")
+    salvar_capitulo(capitulo, tmp_path)
+    assert (tmp_path / "capitulos" / "02-dois.md").read_text(encoding="utf-8") == "texto dois"

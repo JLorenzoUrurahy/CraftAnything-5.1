@@ -356,7 +356,9 @@ def test_escrever_escreve_os_pendentes_e_imprime_o_progresso(livro_em_tmp, monke
 
 
 def test_escrever_com_falha_do_provedor_sai_com_1_e_mostra_o_erro(livro_em_tmp, monkeypatch, capsys):
-    monkeypatch.setattr(provedores, "criar", lambda nome: ProvedorFalso(falhar_no=1))
+    # o capítulo 1 está pronto e não há continuidade.json: as chamadas 1 e 2 refazem a memória dele,
+    # a 3 é o capítulo 2
+    monkeypatch.setattr(provedores, "criar", lambda nome: ProvedorFalso(falhar_no=3))
     assert rodar("escrever", str(livro_em_tmp), "--provedor", "openai", "--modelo", "m") == 1
     assert "429 do provedor" in capsys.readouterr().err
     assert carregar(livro_em_tmp).capitulos[1].estado == "erro"
@@ -388,6 +390,7 @@ def test_escrever_com_tudo_pronto_sai_com_0_sem_chamar_o_provedor(tmp_path, monk
     livro = _livro_de_exemplo()
     livro.capitulos[1].estado, livro.capitulos[1].texto = "pronto", "texto do dois"
     salvar(livro, tmp_path)
+    salvar_continuidade(tmp_path, Ficha(), "resumo", ate_capitulo=2)   # a memória cobre os dois
     falso = ProvedorFalso()
     monkeypatch.setattr(provedores, "criar", lambda nome: falso)
     assert rodar("escrever", str(tmp_path), "--provedor", "openai", "--modelo", "m") == 0
