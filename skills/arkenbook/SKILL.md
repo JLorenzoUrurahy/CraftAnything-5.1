@@ -115,7 +115,7 @@ Um livro de verdade leva muito mais que alguns minutos, e um comando em primeiro
 
 ## Retomada
 
-Rodar `escrever` de novo continua de onde parou: não reescreve nada que esteja `pronto` (já foi pago), tenta outra vez o capítulo em `erro` e termina a memória de um capítulo pronto que ainda não entrou nela. Se está tudo pronto e na memória, sai com `0` e não escreve nada. Após uma queda, um limite de uso ou uma chave que expirou, basta corrigir a causa e repetir o mesmo comando.
+Rodar `escrever` de novo continua de onde parou: não reescreve nada que esteja `pronto` (já foi pago), tenta outra vez o capítulo em `erro` e termina a memória de um capítulo pronto que ainda não entrou nela. Se está tudo pronto e na memória, sai com `0` e não escreve nada. Se o provedor falhar na chamada de um capítulo ou na do resumo ou da ficha (limite de uso, chave recusada, demora, rede fora), o `escrever` para com `1` e uma linha com a mensagem do provedor; o que já estava pronto fica, e a memória fica como estava antes daquele capítulo. Após uma queda, um limite de uso ou uma chave que expirou, basta corrigir a causa e repetir o mesmo comando.
 
 Se a memória não bate com o livro (`continuidade.json` sumiu ou está ilegível, ou um capítulo que ela cobre deixou de estar pronto), o `escrever` avisa numa linha e a refaz desde o capítulo 1, relendo cada capítulo pronto: **duas chamadas curtas ao modelo por capítulo**. Nada já escrito é reescrito.
 

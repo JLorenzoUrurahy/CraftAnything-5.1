@@ -257,6 +257,104 @@ def test_sumario_que_reordena_ou_descarta_zera_a_marca(tmp_path, capsys, titulos
     assert _marca(tmp_path) == 0
 
 
+# --- rodada 2: a chamada do resumo ou da ficha que falha não avança a marca -------------------
+
+class FalhaNaMemoria(Falso):
+    """Como o Falso, mas levanta FalhaDoProvedor nas chamadas em que `falhar(tipo, título)` é verdade."""
+
+    def __init__(self, falhar):
+        super().__init__()
+        self.falhar = falhar
+
+    def gerar(self, modelo, mensagens, max_tokens):
+        resposta = super().gerar(modelo, mensagens, max_tokens)
+        if self.falhar(*self.chamadas[-1]):
+            raise provedores.FalhaDoProvedor("HTTP 429: limite de uso excedido")
+        return resposta
+
+
+def _memoria(pasta):
+    return json.loads((pasta / "continuidade.json").read_text(encoding="utf-8"))
+
+
+def test_falha_do_provedor_ao_refazer_a_memoria_nao_avanca_a_marca(tmp_path, monkeypatch, capsys):
+    _livro(tmp_path)
+    escrever_livro(tmp_path, Falso(), "m")
+    livro = carregar(tmp_path)
+    livro.capitulos[2].estado = "pendente"
+    salvar(livro, tmp_path, textos=False)
+
+    capsys.readouterr()
+    falhando = FalhaNaMemoria(lambda tipo, titulo: tipo != "capitulo")
+    assert _rodar_cli(tmp_path, falhando, monkeypatch) == 1
+    captura = capsys.readouterr()
+    linhas_de_erro = [l for l in captura.err.splitlines() if l.strip()]
+    assert len(linhas_de_erro) == 1 and "HTTP 429" in linhas_de_erro[0]
+    assert "Todos os capítulos estão prontos" not in captura.out
+    assert _marca(tmp_path) == 0
+    assert falhando.chamadas == [("resumo", "C1")]
+
+    falso = Falso()
+    assert _rodar_cli(tmp_path, falso, monkeypatch) == 0
+    assert falso.chamadas == [("resumo", "C1"), ("ficha", "C1"), ("resumo", "C2"), ("ficha", "C2"),
+                              ("capitulo", "C3"), ("resumo", "C3"), ("ficha", "C3"), ("resumo", "C4"),
+                              ("ficha", "C4")]
+    assert falso.resumos_pedidos["C3"] == "[C1] [C2]"
+    assert ler_continuidade(tmp_path)[1] == "[C1] [C2] [C3] [C4]" and _marca(tmp_path) == 4
+
+
+def test_continuidade_apagada_e_provedor_falhando_sai_com_1(tmp_path, monkeypatch, capsys):
+    _livro(tmp_path)
+    escrever_livro(tmp_path, Falso(), "m")
+    (tmp_path / "continuidade.json").unlink()
+
+    capsys.readouterr()
+    assert _rodar_cli(tmp_path, FalhaNaMemoria(lambda tipo, titulo: True), monkeypatch) == 1
+    assert "Todos os capítulos estão prontos" not in capsys.readouterr().out
+    assert not (tmp_path / "continuidade.json").exists() or _marca(tmp_path) < 4
+
+    assert _rodar_cli(tmp_path, Falso(), monkeypatch) == 0
+    ficha, resumo = ler_continuidade(tmp_path)
+    assert resumo == "[C1] [C2] [C3] [C4]" and ficha.fatos and _marca(tmp_path) == 4
+
+
+def test_falha_so_na_ficha_nao_grava_nem_o_resumo_do_capitulo(tmp_path, monkeypatch):
+    _livro(tmp_path)
+    falhando = FalhaNaMemoria(lambda tipo, titulo: (tipo, titulo) == ("ficha", "C2"))
+    assert _rodar_cli(tmp_path, falhando, monkeypatch) == 1
+    assert [c.estado for c in carregar(tmp_path).capitulos] == ["pronto", "pronto", "pendente", "pendente"]
+    memoria = _memoria(tmp_path)
+    assert memoria["ate_capitulo"] == 1 and memoria["resumo"] == "[C1]"
+    assert memoria["ficha"]["fatos"] == ["fato de C1"]
+
+    falso = Falso()
+    assert _rodar_cli(tmp_path, falso, monkeypatch) == 0
+    assert falso.chamadas[:3] == [("resumo", "C2"), ("ficha", "C2"), ("capitulo", "C3")]
+    assert falso.chamadas.count(("resumo", "C2")) == 1 and falso.chamadas.count(("ficha", "C2")) == 1
+    assert ("capitulo", "C2") not in falso.chamadas
+    assert ler_continuidade(tmp_path)[1] == "[C1] [C2] [C3] [C4]"
+
+
+def test_refazer_a_memoria_que_falha_no_capitulo_3_guarda_o_que_fez_ate_o_2(tmp_path, monkeypatch, capsys):
+    _livro(tmp_path, n=5)
+    escrever_livro(tmp_path, Falso(), "m")
+    (tmp_path / "continuidade.json").unlink()
+
+    falhando = FalhaNaMemoria(lambda tipo, titulo: (tipo, titulo) == ("resumo", "C3"))
+    assert _rodar_cli(tmp_path, falhando, monkeypatch) == 1
+    memoria = _memoria(tmp_path)
+    assert memoria["ate_capitulo"] == 2 and memoria["resumo"] == "[C1] [C2]"
+    assert memoria["ficha"]["fatos"] == ["fato de C1", "fato de C2"]
+
+    capsys.readouterr()
+    falso = Falso()
+    assert _rodar_cli(tmp_path, falso, monkeypatch) == 0
+    assert falso.chamadas == [("resumo", "C3"), ("ficha", "C3"), ("resumo", "C4"), ("ficha", "C4"),
+                              ("resumo", "C5"), ("ficha", "C5")]
+    assert "refeita" not in capsys.readouterr().out
+    assert ler_continuidade(tmp_path)[1] == "[C1] [C2] [C3] [C4] [C5]"
+
+
 # --- A1: só o que mudou, e texto do provedor sempre gravável ---------------------------------
 
 def test_edicao_a_mao_de_um_capitulo_pronto_durante_a_escrita_sobrevive(tmp_path):

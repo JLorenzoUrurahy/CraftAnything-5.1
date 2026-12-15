@@ -5,7 +5,9 @@ continuidade.json guarda o resumo corrido, a ficha e a marca `ate_capitulo`: res
 capítulos 1 até a marca. O laço percorre, em ordem, os capítulos acima da marca: escreve o que não está
 pronto, dobra o capítulo na memória (resumo e ficha) e avança a marca. Cada passo vai a disco antes do
 seguinte, então um processo morto em qualquer ponto perde no máximo a chamada que estava no ar, e rodar
-de novo continua dali. Quem chama entrega um provedor já montado: este módulo não abre conexão nem toca
+de novo continua dali. Uma resposta ilegível ou cortada do resumo ou da ficha fica no avisos.log e a
+marca avança; uma chamada que falhou (FalhaDoProvedor) para a rodada sem tocar na memória daquele
+capítulo, e a próxima rodada refaz as duas chamadas dele. Quem chama entrega um provedor já montado: este módulo não abre conexão nem toca
 em chave.
 
 Só biblioteca padrão.
@@ -138,10 +140,14 @@ def _ponto_de_partida(pasta: Path, capitulos, ao_avisar) -> tuple[Ficha, str, in
                 and all(c.estado == "pronto" for c in capitulos if c.numero <= ate))
     if coerente and ate > 0:
         return memoria.ficha, memoria.resumo, ate
-    if prontos and ao_avisar:
-        ao_avisar(f"A memória do livro (resumo e ficha) vai ser refeita desde o capítulo 1, relendo "
-                  f"{prontos} {'capítulo pronto' if prontos == 1 else 'capítulos prontos'}: custa duas "
-                  f"chamadas curtas ao modelo por capítulo.")
+    if prontos:
+        # A memória velha não vale mais: grava o ponto zero antes da primeira chamada, para que uma
+        # falha no meio deixe a memória refeita até ali, e nunca uma memória vazia com a marca adiante.
+        salvar_continuidade(pasta, Ficha(), "", ate_capitulo=0)
+        if ao_avisar:
+            ao_avisar(f"A memória do livro (resumo e ficha) vai ser refeita desde o capítulo 1, relendo "
+                      f"{prontos} {'capítulo pronto' if prontos == 1 else 'capítulos prontos'}: custa duas "
+                      f"chamadas curtas ao modelo por capítulo.")
     return Ficha(), "", 0
 
 
@@ -183,32 +189,42 @@ def _escrever_capitulo(pasta, livro, capitulo, provedor, modelo, resumo, ficha, 
     return True
 
 
+class FalhaNaMemoria(FalhaDoProvedor):
+    """A chamada do resumo ou da ficha falhou: a memória daquele capítulo não foi gravada."""
+
+
 def _dobrar(pasta, idioma, capitulo, provedor, modelo, resumo, ficha, prompts) -> tuple[str, Ficha]:
-    """Leva o capítulo ao resumo e à ficha. Uma resposta ruim fica no avisos.log e o valor anterior fica."""
+    """Leva o capítulo ao resumo e à ficha.
+
+    Uma resposta ilegível, vazia ou cortada fica no avisos.log e o valor anterior fica. Uma chamada que
+    falhou levanta FalhaNaMemoria antes de qualquer gravação: nem o resumo novo é guardado, e a próxima
+    rodada refaz as duas chamadas deste capítulo."""
     texto = capitulo.texto
+    avisos = []   # só vão ao avisos.log se as duas chamadas responderem
     try:
         novo = provedor.gerar(modelo, mensagens_de_resumo(resumo, texto, prompt=prompts["resumo"], idioma=idioma),
                               MAX_TOKENS_RESUMO)
         if _parou_no_limite(provedor):
-            _avisar(pasta, capitulo.numero, "resumo não atualizado: cortado pelo limite de tokens; resumo anterior mantido")
+            avisos.append("resumo não atualizado: cortado pelo limite de tokens; resumo anterior mantido")
         elif isinstance(novo, str) and novo.strip():
             resumo = novo.strip()
         else:
-            _avisar(pasta, capitulo.numero, "resumo vazio; resumo anterior mantido")
-    except FalhaDoProvedor as falha:
-        _avisar(pasta, capitulo.numero, f"falha ao resumir ({falha}); resumo anterior mantido")
+            avisos.append("resumo vazio; resumo anterior mantido")
 
-    try:
         bruto = provedor.gerar(modelo, mensagens_de_ficha(ficha, texto, prompt=prompts["ficha"], idioma=idioma),
                                MAX_TOKENS_FICHA)
         if _parou_no_limite(provedor):
-            _avisar(pasta, capitulo.numero, "ficha não atualizada: cortado pelo limite de tokens; ficha anterior mantida")
+            avisos.append("ficha não atualizada: cortado pelo limite de tokens; ficha anterior mantida")
         else:
             ficha, aviso = ler_ficha(bruto, ficha)
             if aviso:
-                _avisar(pasta, capitulo.numero, aviso)
+                avisos.append(aviso)
     except FalhaDoProvedor as falha:
-        _avisar(pasta, capitulo.numero, f"falha ao atualizar a ficha ({falha}); ficha anterior mantida")
+        raise FalhaNaMemoria(
+            f"{falha} (ao atualizar o resumo e a ficha do capítulo {capitulo.numero}, que está pronto e "
+            f"guardado; a memória ficou como estava, e rodar o mesmo comando de novo continua dali)") from None
+    for aviso in avisos:
+        _avisar(pasta, capitulo.numero, aviso)
     return resumo, ficha
 
 
@@ -217,6 +233,9 @@ def escrever_livro(pasta: Path, provedor, modelo: str, ao_progredir=None, *, mod
     """Escreve os capítulos que faltam e leva à memória os que ela ainda não cobre, em ordem.
 
     Os capítulos usam `modelo`; o resumo e a ficha usam `modelo_auxiliar` (padrão: o mesmo `modelo`).
+
+    Uma chamada de resumo ou ficha que falha levanta FalhaNaMemoria (uma FalhaDoProvedor): a marca fica
+    no capítulo anterior e o laço para.
 
     `ao_progredir(numero, total, estado)` é chamado ao fim de cada capítulo, com estado "pronto"
     (escrito agora), "memoria" (já estava pronto e só entrou na memória) ou "erro". `ao_avisar(linha)`
@@ -244,7 +263,9 @@ def escrever_livro(pasta: Path, provedor, modelo: str, ao_progredir=None, *, mod
 
         resumo, ficha = _dobrar(pasta, livro.idioma, capitulo, provedor, modelo_auxiliar or modelo, resumo,
                                 ficha, prompts)
-        # a marca avança porque o dobrar foi tentado: uma ficha ilegível não é paga de novo a cada rodada
+        # o modelo respondeu às duas chamadas: a marca avança mesmo que uma resposta fosse ilegível
+        # (fica no avisos.log), para não pagar de novo a cada rodada. Se uma chamada falhou, _dobrar
+        # levantou FalhaNaMemoria antes daqui e nada deste capítulo foi gravado na memória.
         ate = capitulo.numero
         salvar_continuidade(pasta, ficha, resumo, ate_capitulo=ate)
         (resultado.escritos if escrito_agora else resultado.dobrados).append(capitulo.numero)

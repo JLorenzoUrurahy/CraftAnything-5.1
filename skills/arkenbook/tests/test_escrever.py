@@ -158,18 +158,18 @@ def test_ao_progredir_e_chamado_uma_vez_por_capitulo(tmp_path, provedor_bom):
     assert chamadas == [(1, 4, "pronto"), (2, 4, "pronto"), (3, 4, "pronto"), (4, 4, "pronto")]
 
 
-def test_falha_ao_resumir_mantem_o_capitulo_e_o_resumo_anterior(tmp_path):
+def test_falha_ao_resumir_para_a_rodada_com_o_capitulo_pronto_e_sem_tocar_na_memoria(tmp_path):
     class SemResumo(ProvedorBom):
         def gerar(self, modelo, mensagens, max_tokens):
             if _tipo(mensagens) == "resumo":
                 raise FalhaDoProvedor("HTTP 500")
             return super().gerar(modelo, mensagens, max_tokens)
 
-    escrever_livro(tmp_path, SemResumo(), "m")
-    assert [c.estado for c in carregar(tmp_path).capitulos] == ["pronto"] * 4
-    ficha, resumo = ler_continuidade(tmp_path)
-    assert resumo == "" and ficha.personagens == {"Marina": "a capitã"}
-    assert "HTTP 500" in (tmp_path / "avisos.log").read_text(encoding="utf-8")
+    with pytest.raises(FalhaDoProvedor, match="HTTP 500"):
+        escrever_livro(tmp_path, SemResumo(), "m")
+    assert [c.estado for c in carregar(tmp_path).capitulos] == ["pronto", "pendente", "pendente", "pendente"]
+    assert not (tmp_path / "continuidade.json").exists()
+    assert not (tmp_path / "avisos.log").exists()
 
 
 def test_retoma_capitulo_que_ficou_escrevendo_e_continua_do_resumo_em_disco(tmp_path, provedor_bom):
@@ -274,13 +274,9 @@ def test_ficha_malformada_mantem_a_ficha_anterior(tmp_path):
 
 
 def test_aviso_no_avisos_log_sai_numa_linha_sem_caractere_de_controle(tmp_path):
-    class FalhaFeia(ProvedorBom):
-        def gerar(self, modelo, mensagens, max_tokens):
-            if _tipo(mensagens) == "resumo":
-                raise FalhaDoProvedor("erro\x1b[2J com\nduas linhas‮")
-            return super().gerar(modelo, mensagens, max_tokens)
-
-    escrever_livro(tmp_path, FalhaFeia(), "m")
+    from escrever import _avisar
+    for _ in range(4):
+        _avisar(tmp_path, 1, "erro\x1b[2J com\nduas linhas‮")
     linhas = (tmp_path / "avisos.log").read_text(encoding="utf-8").splitlines()
     assert len(linhas) == 4
     assert all("\x1b" not in l and "‮" not in l for l in linhas)
