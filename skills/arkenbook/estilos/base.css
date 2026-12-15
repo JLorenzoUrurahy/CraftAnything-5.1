@@ -33,4 +33,4 @@ p, li, blockquote {
   widows: 3;
   hyphens: auto;
 }
-h1, h2 { break-after: avoid; hyphens: manual; }
+h1, h2, h3 { break-after: avoid; hyphens: manual; }

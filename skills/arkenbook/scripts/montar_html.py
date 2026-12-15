@@ -5,6 +5,7 @@ markdown mínimo que o próprio motor produz. Só biblioteca padrão; nenhuma re
 import html
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 from livro import Livro
@@ -155,21 +156,105 @@ def _css_formato(formato: str, valores: dict[str, str], nivel: str) -> str:
 
 
 def _inline(texto: str) -> str:
-    """Negrito e itálico sobre texto JÁ escapado."""
-    texto = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", texto)
-    return re.sub(r"\*(.+?)\*", r"<em>\1</em>", texto)
+    """Negrito e itálico sobre texto JÁ escapado. Asterisco colado a espaço não abre nem fecha nada."""
+    texto = re.sub(r"\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*", r"<strong><em>\1</em></strong>", texto)
+    texto = re.sub(r"\*\*(?=\S)(.+?)(?<=\S)\*\*", r"<strong>\1</strong>", texto)
+    return re.sub(r"\*(?=\S)(.+?)(?<=\S)\*", r"<em>\1</em>", texto)
 
 
-def _markdown(texto: str) -> str:
-    """Markdown mínimo do motor: ## vira h2, linha em branco separa parágrafos. Escapa primeiro."""
-    seguro = html.escape(texto.strip(), quote=True)
-    blocos = [b.strip() for b in re.split(r"\n\s*\n", seguro) if b.strip()]
+# Cada padrão casa com UMA linha já escapada (por isso a citação é &gt; e não >).
+_SUBTITULO = re.compile(r"(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*")
+_CENA = re.compile(r"(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}")
+_ITEM = re.compile(r"[ \t]*[-*+][ \t]+(.+)")
+_ITEM_NUMERADO = re.compile(r"[ \t]*(\d{1,3})[.)][ \t]+(.+)")
+_CITACAO = re.compile(r"[ \t]*&gt;[ \t]?(.*)")
+_TRAVESSAO = re.compile(r"[ \t]*[—–]")
+_CAPITULO_N = re.compile(r"(?:capitulo|chapter)\b")
+
+
+def _comparavel(texto: str) -> str:
+    """Para comparar um título: sem marcação, sem acento, sem pontuação, em minúsculas."""
+    sem_acento = unicodedata.normalize("NFKD", html.unescape(texto).casefold())
+    return " ".join(re.findall(r"[^\W_]+", "".join(c for c in sem_acento if not unicodedata.combining(c))))
+
+
+def _repete_o_titulo(subtitulo: str, titulo: str) -> bool:
+    alvo = _comparavel(subtitulo)
+    return alvo == _comparavel(titulo) or bool(_CAPITULO_N.match(alvo))
+
+
+def _markdown(texto: str, titulo: str = "") -> str:
+    """O markdown que um modelo devolve, em HTML de livro. Escapa TUDO primeiro; só depois reconhece
+    a marcação, linha a linha: # a ###### viram subtítulo (h2 ou h3, nunca h1), -, * e 1. viram lista
+    (sem aninhar: item recuado é item comum), > vira citação, ---, *** e * * * viram quebra de cena.
+    Linha em branco separa parágrafos; quebra simples é espaço, salvo antes de travessão de diálogo.
+    Um subtítulo no alto que repete o título do capítulo, ou que é "Capítulo N…", sai."""
+    linhas = html.escape(texto.replace("\r\n", "\n").replace("\r", "\n").strip(), quote=True).split("\n")
+    blocos: list[tuple] = []   # ("titulo", nivel, texto) | ("p", [linhas]) | ("lista", tag, inicio, [itens])
+    #                            | ("citacao", [[linhas]]) | ("cena",)
+    aberto = None              # o bloco que ainda recebe linhas
+
+    for linha in linhas:
+        crua = linha.strip()
+        if not crua:
+            aberto = None   # linha em branco fecha o bloco, citação inclusive
+            continue
+        if (achado := _SUBTITULO.fullmatch(crua)):
+            blocos.append(("titulo", len(achado.group(1)), achado.group(2)))
+            aberto = None
+            continue
+        if _CENA.fullmatch(crua):
+            blocos.append(("cena",))
+            aberto = None
+            continue
+        if (achado := _CITACAO.fullmatch(linha)):
+            conteudo = achado.group(1).strip()
+            if aberto is None or aberto[0] != "citacao":
+                aberto = ("citacao", [[]])
+                blocos.append(aberto)
+            if not conteudo:
+                aberto[1].append([])
+            else:
+                aberto[1][-1].append(conteudo)
+            continue
+        item, numerado = _ITEM.fullmatch(linha), _ITEM_NUMERADO.fullmatch(linha)
+        if item or numerado:
+            tag = "ul" if item else "ol"
+            if aberto is None or aberto[0] != "lista" or aberto[1] != tag:
+                aberto = ("lista", tag, int(numerado.group(1)) if numerado else 1, [])
+                blocos.append(aberto)
+            aberto[3].append((item.group(1) if item else numerado.group(2)).strip())
+            continue
+        if _TRAVESSAO.match(linha) or aberto is None:
+            aberto = ("p", [crua])
+            blocos.append(aberto)
+        elif aberto[0] == "lista":
+            aberto[3][-1] += " " + crua      # continuação do último item
+        elif aberto[0] == "citacao":
+            aberto[1][-1].append(crua)       # continuação da citação
+        else:
+            aberto[1].append(crua)
+
+    if blocos and blocos[0][0] == "titulo" and _repete_o_titulo(blocos[0][2], titulo):
+        blocos = blocos[1:]
+
     saida = []
     for bloco in blocos:
-        if bloco.startswith("## "):
-            saida.append(f"<h2>{_inline(bloco[3:].strip())}</h2>")
+        if bloco[0] == "titulo":
+            tag = "h2" if bloco[1] <= 2 else "h3"
+            saida.append(f"<{tag}>{_inline(bloco[2])}</{tag}>")
+        elif bloco[0] == "cena":
+            saida.append('<div class="cena">* * *</div>')
+        elif bloco[0] == "lista":
+            _, tag, inicio, itens = bloco
+            abre = f'<{tag} start="{inicio}">' if tag == "ol" and inicio != 1 else f"<{tag}>"
+            saida.append("\n".join([abre, *(f"<li>{_inline(i)}</li>" for i in itens), f"</{tag}>"]))
+        elif bloco[0] == "citacao":
+            paragrafos = [f"<p>{_inline(' '.join(p))}</p>" for p in bloco[1] if p]
+            if paragrafos:
+                saida.append("\n".join(["<blockquote>", *paragrafos, "</blockquote>"]))
         else:
-            saida.append(f"<p>{_inline(' '.join(bloco.split()))}</p>")
+            saida.append(f"<p>{_inline(' '.join(bloco[1]))}</p>")
     return "\n".join(saida)
 
 
@@ -205,7 +290,7 @@ def montar(livro: Livro, estilo: str, variacao: str, pasta_estilos: Path, nivel:
         f'<section class="capitulo" id="cap-{c.numero}">\n'
         f'<header><span class="rotulo">{capitulo_rotulo} {c.numero}</span>'
         f'<h1>{html.escape(c.titulo)}</h1><div class="filete"></div></header>\n'
-        f"{_markdown(c.texto)}\n</section>"
+        f"{_markdown(c.texto, c.titulo)}\n</section>"
         for c in prontos
     )
     titulo, autor = html.escape(livro.titulo), html.escape(livro.autor)

@@ -15,12 +15,13 @@ import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from livro import Livro, gravar_atomico
+from livro import Livro, gravar_atomico, idioma_de
 
 ARQUIVO_PROMPTS = Path(__file__).resolve().parent.parent / "referencias" / "prompts.md"
 MARCADOR_PROMPT = "## PROMPT:"
 ARQUIVO_CONTINUIDADE = "continuidade.json"
-PROMPTS_DO_LIVRO = ("resumo", "ficha")   # as seções que um escrever usa, carregadas antes da 1a chamada
+PROMPTS_DO_LIVRO = ("resumo", "ficha", "capitulo")   # as seções que um escrever usa, lidas antes da 1a chamada
+MARCA_DO_IDIOMA = "{idioma}"   # num prompt, vira o nome do idioma do livro
 
 CAMPOS_DICT = ("personagens", "lugares", "termos", "estilo")
 CAMPOS_LISTA = ("fatos", "pendencias")
@@ -147,12 +148,19 @@ def carregar_prompt(nome: str, arquivo: Path | None = None) -> str:
     return carregar_prompts((nome,), arquivo)[nome]
 
 
+def no_idioma(prompt: str, idioma: str) -> str:
+    """O prompt com {idioma} trocado pelo nome do idioma do livro (troca literal, não str.format)."""
+    return prompt.replace(MARCA_DO_IDIOMA, idioma_de(idioma).nome)
+
+
 def _serializar(ficha: Ficha) -> str:
     return json.dumps(asdict(ficha), ensure_ascii=False, indent=2)
 
 
-def montar_mensagens(livro: Livro, numero: int, resumo: str, ficha: Ficha) -> list[dict]:
-    """Monta o contexto para escrever o capítulo `numero` (projeto, 9.3)."""
+def montar_mensagens(livro: Livro, numero: int, resumo: str, ficha: Ficha, *,
+                     prompt: str | None = None) -> list[dict]:
+    """Monta o contexto para escrever o capítulo `numero` (projeto, 9.3), com as regras de entrega do
+    prompt "capitulo" no fim, no idioma do livro."""
     capitulo = next((c for c in livro.capitulos if c.numero == numero), None)
     if capitulo is None:
         raise ValueError(f"O livro não tem o capítulo {numero}.")
@@ -167,6 +175,7 @@ def montar_mensagens(livro: Livro, numero: int, resumo: str, ficha: Ficha) -> li
     final_anterior = cauda(anterior.texto) if anterior else ""
     if final_anterior:
         partes.append(f"FINAL DO CAPÍTULO ANTERIOR\n{final_anterior}")
+    partes.append(f"COMO ENTREGAR O CAPÍTULO\n{no_idioma(prompt or carregar_prompt('capitulo'), livro.idioma)}")
     return [
         {"papel": "sistema", "texto": "\n\n".join(partes)},
         {"papel": "usuario",
@@ -174,19 +183,21 @@ def montar_mensagens(livro: Livro, numero: int, resumo: str, ficha: Ficha) -> li
     ]
 
 
-def mensagens_de_resumo(resumo_atual: str, texto_novo: str, *, prompt: str | None = None) -> list[dict]:
+def mensagens_de_resumo(resumo_atual: str, texto_novo: str, *, prompt: str | None = None,
+                        idioma: str = "pt") -> list[dict]:
     """Mensagens que pedem ao modelo o novo resumo corrido, que substitui o atual."""
     return [
-        {"papel": "sistema", "texto": prompt or carregar_prompt("resumo")},
+        {"papel": "sistema", "texto": no_idioma(prompt or carregar_prompt("resumo"), idioma)},
         {"papel": "usuario",
          "texto": f"RESUMO ATUAL\n{resumo_atual.strip() or '(vazio)'}\n\nCAPÍTULO NOVO\n{texto_novo}"},
     ]
 
 
-def mensagens_de_ficha(ficha: Ficha, texto_novo: str, *, prompt: str | None = None) -> list[dict]:
+def mensagens_de_ficha(ficha: Ficha, texto_novo: str, *, prompt: str | None = None,
+                       idioma: str = "pt") -> list[dict]:
     """Mensagens que pedem ao modelo o que o capítulo novo acrescentou à ficha, em JSON."""
     return [
-        {"papel": "sistema", "texto": prompt or carregar_prompt("ficha")},
+        {"papel": "sistema", "texto": no_idioma(prompt or carregar_prompt("ficha"), idioma)},
         {"papel": "usuario", "texto": f"FICHA ATUAL\n{_serializar(ficha)}\n\nCAPÍTULO NOVO\n{texto_novo}"},
     ]
 

@@ -23,12 +23,11 @@ import provedores  # noqa: E402
 from continuidade import ARQUIVO_CONTINUIDADE, Ficha, ler_memoria, salvar_continuidade  # noqa: E402
 from escrever import ARQUIVO_AVISOS, LivroOcupado, PromptsInvalidos, escrever_livro, trava  # noqa: E402
 from imprimir import FalhaNaImpressao, aviso_de_medianiz, contar_paginas, imprimir_pdf  # noqa: E402
-from livro import Capitulo, Livro, carregar, caminho_capitulo, salvar  # noqa: E402
+from livro import IDIOMAS, Capitulo, Livro, carregar, caminho_capitulo, salvar  # noqa: E402
 from montar_html import FORMATOS, NIVEIS, montar  # noqa: E402
 from verificar import verificar  # noqa: E402
 
 PASTA_DOS_ESTILOS = PASTA_DOS_SCRIPTS.parent / "estilos"
-IDIOMAS = ("pt", "en", "es")
 
 
 class ErroDeUso(Exception):

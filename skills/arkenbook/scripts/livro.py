@@ -16,6 +16,26 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 
+@dataclass(frozen=True)
+class Idioma:
+    nome: str       # como o idioma é nomeado nos pedidos ao modelo
+    sumario: str    # rótulo do sumário no livro impresso
+    capitulo: str   # rótulo "Capítulo N" na abertura de cada capítulo
+
+
+# A única lista de idiomas do motor: a linha de comando, os pedidos ao modelo e o livro impresso leem daqui.
+IDIOMAS = {
+    "pt": Idioma("português", "Sumário", "Capítulo"),
+    "en": Idioma("inglês (English)", "Contents", "Chapter"),
+    "es": Idioma("espanhol (español)", "Índice", "Capítulo"),
+}
+
+
+def idioma_de(codigo: str) -> Idioma:
+    """O idioma do código dado; um código desconhecido cai no português."""
+    return IDIOMAS.get(codigo[:2], IDIOMAS["pt"])
+
+
 @dataclass
 class Capitulo:
     numero: int

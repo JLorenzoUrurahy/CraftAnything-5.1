@@ -16,7 +16,7 @@ import pytest
 
 import arkenbook
 import provedores
-from continuidade import carregar_prompt, ler_continuidade
+from continuidade import carregar_prompt, ler_continuidade, no_idioma
 from imprimir import contar_paginas
 from livro import carregar
 from verificar import verificar
@@ -422,10 +422,10 @@ class ProvedorFalso:
         if (len(mensagens) == 2 and mensagens[0]["texto"].startswith("BRIEFING DO LIVRO")
                 and mensagens[1]["texto"].startswith("Escreva o capítulo ")):
             return "capitulo"
-        if (len(mensagens) == 2 and mensagens[0]["texto"] == carregar_prompt("resumo")
+        if (len(mensagens) == 2 and mensagens[0]["texto"] == no_idioma(carregar_prompt("resumo"), "pt")
                 and mensagens[1]["texto"].startswith("RESUMO ATUAL\n")):
             return "resumo"
-        if (len(mensagens) == 2 and mensagens[0]["texto"] == carregar_prompt("ficha")
+        if (len(mensagens) == 2 and mensagens[0]["texto"] == no_idioma(carregar_prompt("ficha"), "pt")
                 and mensagens[1]["texto"].startswith("FICHA ATUAL\n")):
             return "ficha"
         raise AssertionError(f"pedido que o provedor falso não reconhece: {str(mensagens)[:300]}")
@@ -734,3 +734,64 @@ def test_a_linha_impressa_tem_a_medida_do_formato(pdf_do_formato):
     mediana = medianas_de_linha_cheia(texto_do_pdf(pdf, layout=True))
     minimo, maximo = FAIXAS[formato]
     assert minimo <= mediana <= maximo, f"{formato}: mediana de {mediana} caracteres, faixa {minimo}-{maximo}"
+
+
+# --- o capítulo bagunçado que um modelo de verdade devolve ---------------------------------------
+
+CAPITULO_BAGUNCADO = """# Capítulo 1: A massa
+
+Claro! Aqui está o capítulo:
+
+## A massa básica
+A manteiga precisa estar mole.
+
+### Ingredientes
+
+- 200 g de farinha
+- 3 ovos
+- 1 xícara de açúcar
+
+1. Bata a manteiga.
+2. Junte os ovos.
+
+> Dica: nunca abra o forno antes de 20 minutos.
+
+---
+
+Use o forno a 180 graus. ***Importante*** e *itálico*.
+
+* * *
+
+Linha um do poema
+Linha dois do poema
+"""
+
+
+class ProvedorBaguncado:
+    def gerar(self, modelo, mensagens, max_tokens):
+        texto = mensagens[-1]["texto"]
+        if texto.startswith("RESUMO ATUAL"):
+            return "Resumo."
+        if texto.startswith("FICHA ATUAL"):
+            return "{}"
+        return CAPITULO_BAGUNCADO
+
+
+@pytest.mark.skipif(not tem_pdftotext(), reason="pdftotext (poppler-utils) não está instalado")
+def test_capitulo_com_markdown_baguncado_vira_pagina_de_livro(tmp_path, monkeypatch):
+    pasta = tmp_path / "livro"
+    briefing = tmp_path / "b.md"
+    briefing.write_text("Livro de bolos.\n#CAP1 A massa\nExplique a massa.\n", encoding="utf-8")
+    assert rodar("novo", pasta, "--briefing", briefing, "--titulo", "Bolos", "--autor", "Ana") == 0
+    usar_provedor(monkeypatch, ProvedorBaguncado())
+    assert rodar("escrever", pasta, "--provedor", "openai", "--modelo", "m") == 0
+    assert rodar("exportar", pasta, "--pdf") == 0
+    texto = texto_do_pdf(pasta / "livro.pdf")
+    linhas = [linha.strip() for linha in texto.splitlines() if linha.strip()]
+    assert "#" not in texto
+    assert not any(l.startswith("- ") or l.startswith(">") for l in linhas), linhas
+    for item in ("200 g de farinha", "3 ovos", "1 xícara de açúcar", "Bata a manteiga.", "Junte os ovos."):
+        assert sum(item in l for l in linhas) == 1, item
+    assert not any("farinha" in l and "ovos" in l for l in linhas)
+    assert not any("Bata a manteiga" in l and "Junte" in l for l in linhas)
+    assert "Capítulo 1: A massa" not in texto   # o título repetido do alto saiu

@@ -617,3 +617,20 @@ def test_escrever_passa_o_modelo_auxiliar_ao_resumo_e_a_ficha(livro_em_tmp, monk
                  "--modelo-auxiliar", "pequeno") == 0
     # capítulo 1 pronto sem memória: resumo e ficha dele, depois o capítulo 2 e os dois do 2
     assert falso.chamadas == ["pequeno", "pequeno", "grande", "pequeno", "pequeno"]
+
+
+def test_novo_em_ingles_pede_o_capitulo_em_ingles(tmp_path, monkeypatch):
+    pasta = tmp_path / "livro"
+    assert rodar("novo", str(pasta), "--briefing", _briefing(tmp_path), "--titulo", "T", "--autor", "A",
+                 "--idioma", "en") == 0
+    vistos = []
+
+    class Olha(ProvedorFalso):
+        def gerar(self, modelo, mensagens, max_tokens):
+            vistos.append(mensagens)
+            return super().gerar(modelo, mensagens, max_tokens)
+
+    monkeypatch.setattr(provedores, "criar", lambda nome: Olha())
+    assert rodar("escrever", str(pasta), "--provedor", "openai", "--modelo", "m") == 0
+    pedido = next(m for m in vistos if m[-1]["texto"].startswith("Escreva o capítulo"))
+    assert "English" in pedido[0]["texto"]

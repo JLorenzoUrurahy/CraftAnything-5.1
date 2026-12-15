@@ -152,14 +152,15 @@ def _parou_no_limite(provedor) -> bool:
     return getattr(provedor, "cortado", False) is True
 
 
-def _escrever_capitulo(pasta, livro, capitulo, provedor, modelo, resumo, ficha, ao_avisar) -> bool:
+def _escrever_capitulo(pasta, livro, capitulo, provedor, modelo, resumo, ficha, prompts, ao_avisar) -> bool:
     """Escreve um capítulo. Devolve False se o provedor falhou (o capítulo fica em erro)."""
     capitulo.estado = "escrevendo"
     capitulo.erro = ""
     capitulo.cortado = False
     salvar(livro, pasta, textos=False)
     try:
-        texto = provedor.gerar(modelo, montar_mensagens(livro, capitulo.numero, resumo, ficha),
+        texto = provedor.gerar(modelo, montar_mensagens(livro, capitulo.numero, resumo, ficha,
+                                                        prompt=prompts["capitulo"]),
                                MAX_TOKENS_CAPITULO)
         if not isinstance(texto, str) or not texto.strip():
             raise FalhaDoProvedor("o modelo devolveu o capítulo vazio")
@@ -182,11 +183,11 @@ def _escrever_capitulo(pasta, livro, capitulo, provedor, modelo, resumo, ficha, 
     return True
 
 
-def _dobrar(pasta, capitulo, provedor, modelo, resumo, ficha, prompts) -> tuple[str, Ficha]:
+def _dobrar(pasta, idioma, capitulo, provedor, modelo, resumo, ficha, prompts) -> tuple[str, Ficha]:
     """Leva o capítulo ao resumo e à ficha. Uma resposta ruim fica no avisos.log e o valor anterior fica."""
     texto = capitulo.texto
     try:
-        novo = provedor.gerar(modelo, mensagens_de_resumo(resumo, texto, prompt=prompts["resumo"]),
+        novo = provedor.gerar(modelo, mensagens_de_resumo(resumo, texto, prompt=prompts["resumo"], idioma=idioma),
                               MAX_TOKENS_RESUMO)
         if _parou_no_limite(provedor):
             _avisar(pasta, capitulo.numero, "resumo não atualizado: cortado pelo limite de tokens; resumo anterior mantido")
@@ -198,7 +199,7 @@ def _dobrar(pasta, capitulo, provedor, modelo, resumo, ficha, prompts) -> tuple[
         _avisar(pasta, capitulo.numero, f"falha ao resumir ({falha}); resumo anterior mantido")
 
     try:
-        bruto = provedor.gerar(modelo, mensagens_de_ficha(ficha, texto, prompt=prompts["ficha"]),
+        bruto = provedor.gerar(modelo, mensagens_de_ficha(ficha, texto, prompt=prompts["ficha"], idioma=idioma),
                                MAX_TOKENS_FICHA)
         if _parou_no_limite(provedor):
             _avisar(pasta, capitulo.numero, "ficha não atualizada: cortado pelo limite de tokens; ficha anterior mantida")
@@ -236,12 +237,13 @@ def escrever_livro(pasta: Path, provedor, modelo: str, ao_progredir=None, *, mod
             continue
         escrito_agora = capitulo.estado != "pronto"
         if escrito_agora and not _escrever_capitulo(pasta, livro, capitulo, provedor, modelo, resumo, ficha,
-                                                    ao_avisar):
+                                                    prompts, ao_avisar):
             if ao_progredir:
                 ao_progredir(capitulo.numero, total, "erro")
             break  # o próximo capítulo depende deste: seguir deixaria um buraco no livro
 
-        resumo, ficha = _dobrar(pasta, capitulo, provedor, modelo_auxiliar or modelo, resumo, ficha, prompts)
+        resumo, ficha = _dobrar(pasta, livro.idioma, capitulo, provedor, modelo_auxiliar or modelo, resumo,
+                                ficha, prompts)
         # a marca avança porque o dobrar foi tentado: uma ficha ilegível não é paga de novo a cada rodada
         ate = capitulo.numero
         salvar_continuidade(pasta, ficha, resumo, ate_capitulo=ate)

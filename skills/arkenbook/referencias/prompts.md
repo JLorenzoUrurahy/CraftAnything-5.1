@@ -1,9 +1,34 @@
-# Prompts da continuidade do ArkenBook
+# Prompts do ArkenBook
 
 Este arquivo é lido pelo motor (`scripts/continuidade.py`). Edite o texto de cada seção
-à vontade, mas mantenha as linhas de marcador `## PROMPT: resumo` e `## PROMPT: ficha`
-exatamente assim: elas delimitam onde cada prompt começa. Cada seção vai até o próximo
-marcador. Tudo antes do primeiro marcador é ignorado.
+à vontade, mas mantenha as linhas de marcador `## PROMPT: capitulo`, `## PROMPT: resumo`
+e `## PROMPT: ficha` exatamente assim: elas delimitam onde cada prompt começa. Cada seção
+vai até o próximo marcador. Tudo antes do primeiro marcador é ignorado. O `escrever` lê as
+três antes da primeira chamada ao modelo e recusa começar se faltar alguma.
+
+Onde um prompt diz `{idioma}`, o motor escreve o nome do idioma do livro (português,
+inglês ou espanhol).
+
+## PROMPT: capitulo
+
+Escreva o capítulo pedido em {idioma}, o idioma do livro, seguindo o briefing, o sumário,
+o resumo, a ficha e o final do capítulo anterior que estão acima.
+
+Responda somente com o texto do capítulo, pronto para ir ao livro impresso:
+- sem linha de título e sem "Capítulo N" no alto: o título já vai impresso na abertura;
+- sem frase de apresentação antes ("Claro! Aqui está o capítulo") e sem comentário depois
+  ("Espero que tenha gostado"): quem lê é o leitor do livro, não quem pediu;
+- parágrafos separados por uma linha em branco;
+- diálogo começa com travessão (—), nunca com hífen.
+
+A única marcação permitida é esta:
+- `## ` no começo da linha, para um subtítulo dentro do capítulo;
+- `- ` ou `1. ` no começo da linha, para os itens de uma lista, um por linha, sem lista dentro de lista;
+- `> ` no começo da linha, para uma citação;
+- `---` sozinho numa linha, para uma quebra de cena;
+- **negrito** e *itálico*, com asteriscos.
+
+Não use tabelas, blocos de código, links nem imagens.
 
 ## PROMPT: resumo
 
@@ -19,8 +44,8 @@ comprima o que é antigo e menos relevante.
 Preserve o que o próximo capítulo precisa saber: o que aconteceu, em que ordem, quem
 fez o quê, e as promessas ou tensões ainda em aberto.
 
-Responda somente com o texto do resumo, em prosa corrida, no idioma do livro. Sem
-títulos, sem listas, sem JSON, sem comentários seus antes ou depois.
+Responda somente com o texto do resumo, em prosa corrida, em {idioma}, o idioma do livro.
+Sem títulos, sem listas, sem JSON, sem comentários seus antes ou depois.
 
 ## PROMPT: ficha
 
@@ -46,5 +71,5 @@ seguem ainda em aberto depois deste capítulo, inclusive os antigos que continua
 Remova os que o capítulo resolveu e inclua os que ele abriu. Se o capítulo resolveu todos,
 devolva a lista vazia.
 
-Escreva os valores no idioma do livro. Responda somente com JSON válido, sem cercas de
-código, sem texto antes ou depois.
+Escreva os valores em {idioma}, o idioma do livro; os nomes dos campos ficam como estão.
+Responda somente com JSON válido, sem cercas de código, sem texto antes ou depois.

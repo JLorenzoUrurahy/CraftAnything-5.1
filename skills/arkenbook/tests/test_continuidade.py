@@ -195,3 +195,26 @@ def test_fatos_continuam_acumulando_mesmo_quando_pendencias_substitui():
 def test_prompt_da_ficha_manda_pendencias_so_com_o_que_segue_aberto():
     texto = carregar_prompt("ficha")
     assert "ainda em aberto" in texto and "resolveu" in texto
+
+
+# --- C: o pedido do capítulo diz como entregar, e em que idioma ------------------------------------
+
+def test_prompt_do_capitulo_existe_e_diz_o_que_a_resposta_pode_ter():
+    texto = carregar_prompt("capitulo")
+    for trecho in ("título", "Capítulo N", "linha em branco", "##", "- ", "1. ", "> ", "---",
+                   "**negrito**", "*itálico*", "tabelas", "código", "links", "imagens", "{idioma}"):
+        assert trecho in texto, trecho
+
+
+@pytest.mark.parametrize("idioma,nome", [("pt", "português"), ("en", "English"), ("es", "español")])
+def test_pedido_do_capitulo_leva_as_regras_e_o_idioma_do_livro(idioma, nome):
+    livro = _livro(2)
+    livro.idioma = idioma
+    sistema = montar_mensagens(livro, 2, "r", FICHA)[0]["texto"]
+    assert "linha em branco" in sistema and nome in sistema and "{idioma}" not in sistema
+
+
+@pytest.mark.parametrize("idioma,nome", [("pt", "português"), ("en", "English"), ("es", "español")])
+def test_resumo_e_ficha_pedem_o_idioma_do_livro(idioma, nome):
+    for mensagens in (mensagens_de_resumo("r", "t", idioma=idioma), mensagens_de_ficha(FICHA, "t", idioma=idioma)):
+        assert nome in mensagens[0]["texto"] and "{idioma}" not in mensagens[0]["texto"]

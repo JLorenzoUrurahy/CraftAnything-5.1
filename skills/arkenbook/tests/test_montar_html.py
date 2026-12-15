@@ -363,3 +363,107 @@ def test_sem_para_impressao_o_resultado_e_o_de_sempre():
 def test_para_impressao_so_aceita_por_nome():
     with pytest.raises(TypeError):
         montar(_livro(), "editorial-classico", "pergaminho", ESTILOS, "medio", True)
+
+
+# --- C: o markdown que um modelo de verdade devolve ------------------------------------------------
+
+from montar_html import _markdown  # noqa: E402
+
+
+def test_titulo_no_alto_que_repete_o_do_capitulo_sai():
+    assert _markdown("# A massa\n\nTexto.", "A massa") == "<p>Texto.</p>"
+    assert _markdown("## a MASSA\nTexto.", "A massa") == "<p>Texto.</p>"
+
+
+@pytest.mark.parametrize("linha", ["# Capítulo 1: A massa", "## Capítulo 3", "# CAPITULO UM — Começo",
+                                   "### Chapter 2: Dough"])
+def test_titulo_no_alto_que_e_capitulo_n_sai(linha):
+    assert _markdown(f"{linha}\n\nTexto.", "Outro título") == "<p>Texto.</p>"
+
+
+def test_titulo_que_nao_esta_no_alto_ou_e_outro_fica():
+    assert _markdown("# Ingredientes\n\nTexto.", "A massa") == "<h2>Ingredientes</h2>\n<p>Texto.</p>"
+    assert "<h2>A massa</h2>" in _markdown("Texto.\n\n## A massa\n\nMais.", "A massa")
+
+
+def test_cerquilhas_viram_subtitulo_e_nunca_um_segundo_h1():
+    saida = _markdown("Abertura.\n\n# Um\n\n## Dois\n\n### Três\n\n#### Quatro", "T")
+    assert "<h1>" not in saida
+    assert "<h2>Um</h2>" in saida and "<h2>Dois</h2>" in saida
+    assert "<h3>Três</h3>" in saida and "<h3>Quatro</h3>" in saida
+
+
+def test_titulo_seguido_de_texto_no_mesmo_bloco_vira_titulo_e_paragrafo():
+    assert _markdown("Abertura.\n\n## A massa básica\nA manteiga precisa estar mole.", "T") == (
+        "<p>Abertura.</p>\n<h2>A massa básica</h2>\n<p>A manteiga precisa estar mole.</p>")
+
+
+def test_lista_com_hifen_ou_asterisco_vira_ul():
+    esperado = "<ul>\n<li>200 g de farinha</li>\n<li>3 ovos</li>\n</ul>"
+    assert _markdown("- 200 g de farinha\n- 3 ovos", "T") == esperado
+    assert _markdown("* 200 g de farinha\n* 3 ovos", "T") == esperado
+
+
+def test_lista_numerada_vira_ol_e_comeca_no_numero_dado():
+    assert _markdown("1. Bata a manteiga.\n2. Junte os ovos.", "T") == (
+        "<ol>\n<li>Bata a manteiga.</li>\n<li>Junte os ovos.</li>\n</ol>")
+    assert _markdown("3. Asse.\n4. Sirva.", "T").startswith('<ol start="3">')
+
+
+def test_item_aninhado_vira_item_comum_da_mesma_lista():
+    assert _markdown("- um\n  - dentro\n- dois", "T") == "<ul>\n<li>um</li>\n<li>dentro</li>\n<li>dois</li>\n</ul>"
+
+
+def test_lista_separada_do_texto_sem_linha_em_branco():
+    assert _markdown("Ingredientes:\n- farinha\n- ovos\nDepois, asse.", "T") == (
+        "<p>Ingredientes:</p>\n<ul>\n<li>farinha</li>\n<li>ovos Depois, asse.</li>\n</ul>")
+
+
+def test_citacao_vira_blockquote():
+    assert _markdown("> Dica: nunca abra o forno\n> antes de 20 minutos.", "T") == (
+        "<blockquote>\n<p>Dica: nunca abra o forno antes de 20 minutos.</p>\n</blockquote>")
+    assert _markdown("> um\n>\n> dois", "T") == "<blockquote>\n<p>um</p>\n<p>dois</p>\n</blockquote>"
+
+
+@pytest.mark.parametrize("quebra", ["---", "***", "* * *", "- - -", "___"])
+def test_quebra_de_cena(quebra):
+    saida = _markdown(f"Antes.\n\n{quebra}\n\nDepois.", "T")
+    assert saida == '<p>Antes.</p>\n<div class="cena">* * *</div>\n<p>Depois.</p>'
+
+
+def test_negrito_italico_juntos_aninham_certo():
+    assert _markdown("***Importante*** e **forte** e *leve*", "T") == (
+        "<p><strong><em>Importante</em></strong> e <strong>forte</strong> e <em>leve</em></p>")
+
+
+def test_asterisco_solto_nao_vira_italico():
+    assert _markdown("2 * 3 * 4 = 24", "T") == "<p>2 * 3 * 4 = 24</p>"
+
+
+def test_travessao_de_dialogo_abre_paragrafo_mesmo_com_uma_so_quebra():
+    assert _markdown("Ela entrou.\n— Bom dia — disse.\n– Bom dia.\nE sentou.", "T") == (
+        "<p>Ela entrou.</p>\n<p>— Bom dia — disse.</p>\n<p>– Bom dia. E sentou.</p>")
+
+
+def test_quebra_simples_sem_travessao_continua_o_paragrafo():
+    assert _markdown("Linha um do poema\nLinha dois do poema", "T") == "<p>Linha um do poema Linha dois do poema</p>"
+
+
+@pytest.mark.parametrize("texto", [
+    "- <script>alert(1)</script>",
+    "1. <img src=x onerror=alert(1)>",
+    "## <img src=x onerror=alert(1)>",
+    "> <b>x</b> **<i>y</i>**",
+    "Texto.\n\n### <script>alert(1)</script>",
+])
+def test_marcacao_nao_deixa_passar_html(texto):
+    saida = _markdown(texto, "T")
+    assert "<script" not in saida and "<img" not in saida and "<b>" not in saida and "<i>" not in saida
+    assert "&lt;" in saida
+
+
+def test_familia_css_estiliza_listas_citacao_quebra_de_cena_e_nao_tem_seletor_morto():
+    css = (ESTILOS / "editorial-classico" / "familia.css").read_text(encoding="utf-8")
+    for seletor in (".capitulo ul", ".capitulo ol", ".capitulo blockquote", ".cena", ".capitulo h3"):
+        assert seletor in css, seletor
+    assert ".abertura-seguinte" not in css
