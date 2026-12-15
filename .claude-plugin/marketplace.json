@@ -1,0 +1,14 @@
+{
+  "name": "craftanything",
+  "owner": {
+    "name": "JLorenzoUrurahy"
+  },
+  "description": "Skills de engenharia reversa e análise de sites com o Craft Anything.",
+  "plugins": [
+    {
+      "name": "craftanything",
+      "source": "./",
+      "description": "Engenharia reversa de sites com o Craft Anything: capturas clean room, análise Deep do código, rotas, APIs, backend, links e comparação entre sistemas."
+    }
+  ]
+}
