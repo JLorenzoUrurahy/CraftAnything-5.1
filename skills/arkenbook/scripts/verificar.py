@@ -29,7 +29,7 @@ MAXIMO_DE_PALAVRAS_DO_TERMO = 12     # termos maiores que isso não são procura
 TERMINADORES_DE_FRASE = ".!?…:"
 
 TIPOS = ("nome-fora-da-ficha", "termo-grafado-diferente", "pendencia-aberta",
-         "tamanho-fora-do-alvo", "resumo-fora-do-tamanho", "ficha-grande-demais")
+         "tamanho-fora-do-alvo", "resumo-fora-do-tamanho", "ficha-grande-demais", "capitulo-cortado")
 
 _PALAVRA = re.compile(r"[^\W_]+")
 _LIGA_NOME = re.compile(r"[ \t ]+|-")
@@ -220,6 +220,13 @@ def _ficha_grande_demais(ficha: Ficha) -> list[Achado]:
     return []
 
 
+# --- capítulos que o limite do modelo cortou ---------------------------------------------------
+
+def _capitulos_cortados(livro: Livro) -> list[Achado]:
+    return [Achado("capitulo-cortado", c.numero, c.titulo)
+            for c in livro.capitulos if c.estado == "pronto" and c.cortado]
+
+
 # --- composição -----------------------------------------------------------------------------
 
 def verificar(livro: Livro, ficha: Ficha, resumo: str | None = None) -> list[Achado]:
@@ -232,5 +239,6 @@ def verificar(livro: Livro, ficha: Ficha, resumo: str | None = None) -> list[Ach
         *_tamanhos_fora_do_alvo(capitulos),
         *_resumo_fora_do_tamanho(livro, resumo),
         *_ficha_grande_demais(ficha),
+        *_capitulos_cortados(livro),
     ]
     return sorted(achados, key=lambda a: (a.capitulo, a.tipo, a.detalhe))

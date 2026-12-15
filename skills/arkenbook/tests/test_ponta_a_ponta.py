@@ -3,8 +3,8 @@
 
 O provedor falso precisa ser plausível, senão estes testes não provam nada. Ele devolve
 capítulos de prosa com elenco e lugares fixos que voltam ao longo do livro, e uma ficha que
-carrega a anterior e acrescenta a ela. O livro passa na verificação porque é coerente, não
-porque o falso não escreve nada que se possa conferir.
+traz só o que cada capítulo acrescentou, como o prompt da ficha pede. O livro passa na
+verificação porque é coerente, não porque o falso não escreve nada que se possa conferir.
 """
 import json
 import re
@@ -464,22 +464,23 @@ class ProvedorFalso:
         return resumo_ate(numero)
 
     def _ficha(self, numero, mensagens):
-        """Devolve a ficha inteira: a que recebeu, mais o que este capítulo trouxe. As pendências são
-        as que o modelo diz que seguem abertas: as anteriores, menos as fechadas, mais as novas."""
+        """Devolve, como o prompt da ficha pede, só o que este capítulo trouxe, mais a lista completa
+        das pendências que seguem abertas: as anteriores, menos as fechadas, mais as novas."""
         cabecalho = mensagens[1]["texto"].partition("\n\nCAPÍTULO NOVO\n")[0]
         anterior = json.loads(cabecalho.removeprefix("FICHA ATUAL\n"))
         cap = CAPITULOS[numero - 1]
         for fio in cap["fecha"]:
             assert fio in anterior["pendencias"], f"o capítulo {numero} fecha um fio que não estava aberto"
-        nova = {
-            "personagens": {**anterior["personagens"], **cap["personagens"]},
-            "lugares": {**anterior["lugares"], **cap["lugares"]},
-            "termos": {**anterior["termos"], **cap["termos"]},
-            "fatos": [*anterior["fatos"], *cap["fatos"]],
-            "estilo": {**anterior["estilo"], **ESTILO},
+        diferenca = {
+            "personagens": cap["personagens"],
+            "lugares": cap["lugares"],
+            "termos": cap["termos"],
+            "fatos": cap["fatos"],
             "pendencias": [p for p in anterior["pendencias"] if p not in cap["fecha"]] + cap["abre"],
         }
-        return json.dumps(nova, ensure_ascii=False, indent=2)
+        if numero == 1:
+            diferenca["estilo"] = ESTILO
+        return json.dumps(diferenca, ensure_ascii=False, indent=2)
 
     # -- o que os testes perguntam --
     def pedidos(self, tipo):

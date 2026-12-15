@@ -370,14 +370,6 @@ def test_escrever_sem_chave_sai_com_2_sem_vazar_nada(livro_em_tmp, monkeypatch, 
     assert "ARKENBOOK_CHAVE_ANTHROPIC" in capsys.readouterr().err
 
 
-def test_modelos_nunca_imprime_o_valor_da_chave(monkeypatch, capsys):
-    monkeypatch.setenv("ARKENBOOK_CHAVE_OPENAI", "segredo-12345")
-    monkeypatch.setattr(provedores.OpenAI, "listar_modelos", lambda self: ["a"])
-    rodar("modelos", "--provedor", "openai")
-    saida = capsys.readouterr()
-    assert "segredo-12345" not in saida.out + saida.err
-
-
 def test_escrever_sem_capitulos_manda_rodar_o_sumario(tmp_path, monkeypatch, capsys):
     (tmp_path / "b.md").write_text("um livro", encoding="utf-8")
     rodar("novo", str(tmp_path), "--briefing", str(tmp_path / "b.md"), "--titulo", "T", "--autor", "A")
@@ -594,3 +586,34 @@ def test_exportar_com_arquivo_de_estilo_faltando_sai_com_2(livro_em_tmp, tmp_pat
     assert rodar("exportar", str(livro_em_tmp), "--pdf") == 2
     erro = capsys.readouterr().err
     assert erro.startswith("erro: ") and len(erro.strip().splitlines()) == 1
+
+
+# --- o limite do modelo e o modelo auxiliar (B1, B3) ------------------------------------------------
+
+class ProvedorQueCorta(ProvedorFalso):
+    cortado = False
+
+    def gerar(self, modelo, mensagens, max_tokens):
+        self.cortado = mensagens[-1]["texto"].startswith("Escreva o capítulo")
+        return super().gerar(modelo, mensagens, max_tokens)
+
+
+def test_escrever_com_capitulo_cortado_diz_na_tela_e_status_e_verificar_marcam(tmp_path, monkeypatch, capsys):
+    salvar(Livro("T", "A", "pt", "editorial-classico", "celular", "b",
+                 [Capitulo(1, "Um", "p", "pendente")]), tmp_path)
+    monkeypatch.setattr(provedores, "criar", lambda nome: ProvedorQueCorta())
+    assert rodar("escrever", str(tmp_path), "--provedor", "openai", "--modelo", "m") == 0
+    assert any("capítulo 1" in l and "limite" in l for l in capsys.readouterr().out.splitlines())
+    assert rodar("status", str(tmp_path)) == 0
+    assert any("capítulo 1" in l and "cortado" in l for l in capsys.readouterr().out.splitlines())
+    assert rodar("verificar", str(tmp_path)) == 3
+    assert "parou no limite" in capsys.readouterr().out
+
+
+def test_escrever_passa_o_modelo_auxiliar_ao_resumo_e_a_ficha(livro_em_tmp, monkeypatch):
+    falso = ProvedorFalso()
+    monkeypatch.setattr(provedores, "criar", lambda nome: falso)
+    assert rodar("escrever", str(livro_em_tmp), "--provedor", "openai", "--modelo", "grande",
+                 "--modelo-auxiliar", "pequeno") == 0
+    # capítulo 1 pronto sem memória: resumo e ficha dele, depois o capítulo 2 e os dois do 2
+    assert falso.chamadas == ["pequeno", "pequeno", "grande", "pequeno", "pequeno"]

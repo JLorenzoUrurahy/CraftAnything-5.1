@@ -37,12 +37,12 @@ def test_anthropic_manda_x_api_key_e_tira_o_sistema_de_messages(monkeypatch):
     assert [m["role"] for m in visto["corpo"]["messages"]] == ["user"]
 
 
-def test_google_poe_a_chave_na_url_e_nao_no_cabecalho(monkeypatch):
+def test_google_poe_a_chave_no_cabecalho_e_nao_na_url(monkeypatch):
     monkeypatch.setenv("ARKENBOOK_CHAVE_GOOGLE", "k3")
     visto = espiar(monkeypatch, {"candidates": [{"content": {"parts": [{"text": "era uma vez"}]}}]})
     assert criar("google").gerar("gemini-x", MSGS, 100) == "era uma vez"
-    assert "k3" in visto["url"]
-    assert not any("k3" in str(v) for v in visto["cabecalhos"].values())
+    assert "k3" not in visto["url"]
+    assert visto["cabecalhos"]["x-goog-api-key"] == "k3"
 
 
 def test_chave_ausente_levanta_ChaveAusente(monkeypatch):
@@ -96,4 +96,27 @@ def test_listar_modelos_do_google_pede_pageSize_alto(monkeypatch):
                                             {"name": "models/gemini-b"}]})
     assert criar("google").listar_modelos() == ["gemini-a", "gemini-b"]
     assert "pageSize=1000" in visto["url"]
-    assert "key=k3" in visto["url"]
+    assert "k3" not in visto["url"] and visto["cabecalhos"]["x-goog-api-key"] == "k3"
+
+
+# --- B1: a resposta cortada no limite -----------------------------------------------------------
+
+@pytest.mark.parametrize("nome,resposta_cortada,resposta_inteira", [
+    ("openai",
+     {"choices": [{"message": {"content": "meio"}, "finish_reason": "length"}]},
+     {"choices": [{"message": {"content": "tudo"}, "finish_reason": "stop"}]}),
+    ("anthropic",
+     {"content": [{"type": "text", "text": "meio"}], "stop_reason": "max_tokens"},
+     {"content": [{"type": "text", "text": "tudo"}], "stop_reason": "end_turn"}),
+    ("google",
+     {"candidates": [{"content": {"parts": [{"text": "meio"}]}, "finishReason": "MAX_TOKENS"}]},
+     {"candidates": [{"content": {"parts": [{"text": "tudo"}]}, "finishReason": "STOP"}]}),
+])
+def test_cada_provedor_diz_se_a_resposta_parou_no_limite(monkeypatch, nome, resposta_cortada, resposta_inteira):
+    monkeypatch.setenv(f"ARKENBOOK_CHAVE_{nome.upper()}", "k")
+    provedor = criar(nome)
+    assert provedor.cortado is False
+    espiar(monkeypatch, resposta_cortada)
+    assert provedor.gerar("m", MSGS, 10) == "meio" and provedor.cortado is True
+    espiar(monkeypatch, resposta_inteira)
+    assert provedor.gerar("m", MSGS, 10) == "tudo" and provedor.cortado is False

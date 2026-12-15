@@ -4,18 +4,24 @@
 Uma interface neutra sobre os três. O resto do motor chama
 `criar(nome).gerar(modelo, mensagens, max_tokens)` e nunca sabe qual
 provedor está do outro lado. As mensagens são neutras:
-`{"papel": "sistema" | "usuario", "texto": str}`.
+`{"papel": "sistema" | "usuario", "texto": str}`. Depois de cada `gerar`,
+o atributo `cortado` diz se o modelo parou no limite de tokens.
 
-A chave vem só de variável de ambiente e nunca aparece em mensagem de
-exceção nem em repr. Só biblioteca padrão.
+A chave vem só de variável de ambiente, vai sempre num cabeçalho e nunca
+aparece em mensagem de exceção nem em repr. Só biblioteca padrão.
 """
 import json
 import os
+import socket
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 
 TEMPO_LIMITE = 300  # segundos; um capítulo longo demora
+AGENTE = "arkenbook"
+LIMITE_DO_CORPO_DE_ERRO = 64 * 1024   # bytes lidos de uma resposta de erro
+LIMITE_DO_DETALHE = 240               # caracteres do texto do provedor numa mensagem de erro
 
 
 class ChaveAusente(Exception):
@@ -37,9 +43,24 @@ def _gravavel(texto):
 def _pedir(url: str, corpo: dict | None, cabecalhos: dict) -> dict:
     """Única função que abre conexão. POST com JSON, ou GET se `corpo` for None."""
     dados = None if corpo is None else json.dumps(corpo).encode("utf-8")
-    pedido = urllib.request.Request(url, data=dados, headers=cabecalhos)
+    pedido = urllib.request.Request(url, data=dados, headers={**cabecalhos, "User-Agent": AGENTE})
     with urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE) as resposta:
         return json.loads(resposta.read().decode("utf-8"))
+
+
+def _texto_do_erro(bruto: bytes) -> str:
+    """Tipo, código e mensagem do corpo de erro de qualquer dos três (ou o começo do texto cru)."""
+    texto = bruto.decode("utf-8", "replace")
+    try:
+        dados = json.loads(texto)
+    except (ValueError, RecursionError):
+        return texto
+    erro = dados.get("error") if isinstance(dados, dict) else None
+    if not isinstance(erro, dict):
+        return texto
+    rotulos = [str(erro[c]) for c in ("type", "status", "code") if isinstance(erro.get(c), (str, int))]
+    mensagem = erro.get("message") if isinstance(erro.get("message"), str) else ""
+    return f"({', '.join(rotulos)}) {mensagem}" if rotulos else mensagem
 
 
 class Provedor:
@@ -47,6 +68,7 @@ class Provedor:
 
     nome = ""
     variavel_da_chave = ""
+    cortado = False   # a última resposta de gerar parou no limite de tokens
 
     def __init__(self, chave: str):
         self._chave = chave
@@ -54,32 +76,62 @@ class Provedor:
     def __repr__(self):
         return f"<{type(self).__name__}>"
 
+    def _sem_chave(self, texto: str) -> str:
+        """Uma linha, sem controle, sem a chave (nem codificada em URL) e com tamanho limitado."""
+        for forma in {self._chave, urllib.parse.quote(self._chave, safe="")}:
+            if forma:
+                texto = texto.replace(forma, "[chave]")
+        texto = " ".join(texto.split())
+        texto = "".join(c for c in texto if unicodedata.category(c) not in ("Cc", "Cf"))
+        if len(texto) > LIMITE_DO_DETALHE:
+            texto = texto[:LIMITE_DO_DETALHE - 1] + "…"
+        return texto
+
+    def _erro_http(self, erro: urllib.error.HTTPError) -> FalhaDoProvedor:
+        if erro.code in (401, 403):   # o corpo nem é lido: pode ecoar a chave e não acrescenta nada
+            return FalhaDoProvedor(f"{self.nome} recusou a chave (HTTP {erro.code}); confira a variável "
+                                   f"{self.variavel_da_chave}")
+        try:
+            bruto = erro.read(LIMITE_DO_CORPO_DE_ERRO) or b""
+        except Exception:
+            bruto = b""
+        detalhe = self._sem_chave(_texto_do_erro(bruto)) if bruto else ""
+        return FalhaDoProvedor(f"{self.nome} respondeu com erro HTTP {erro.code}"
+                               + (f": {detalhe}" if detalhe else ""))
+
     def _executar(self, url, corpo, cabecalhos, extrair):
         """Faz o pedido e extrai o resultado; qualquer falha vira FalhaDoProvedor.
 
-        A mensagem nunca inclui a URL (a do Google carrega a chave).
-        """
+        A mensagem nunca inclui a URL nem os cabeçalhos, e o texto do provedor passa por _sem_chave."""
         try:
             return extrair(_pedir(url, corpo, cabecalhos))
         except urllib.error.HTTPError as erro:
-            raise FalhaDoProvedor(
-                f"{self.nome} respondeu com erro HTTP {erro.code}") from None
+            raise self._erro_http(erro) from None
+        except (TimeoutError, socket.timeout):
+            raise FalhaDoProvedor(f"{self.nome} não respondeu em {TEMPO_LIMITE:g} segundos; "
+                                  "rode de novo") from None
         except urllib.error.URLError as erro:
-            raise FalhaDoProvedor(
-                f"{self.nome} inacessível: {erro.reason}") from None
+            if isinstance(erro.reason, (TimeoutError, socket.timeout)):
+                raise FalhaDoProvedor(f"{self.nome} não respondeu em {TEMPO_LIMITE:g} segundos; "
+                                      "rode de novo") from None
+            raise FalhaDoProvedor(f"{self.nome} inacessível: {self._sem_chave(str(erro.reason))}") from None
         except (OSError, ValueError, KeyError, IndexError, TypeError):
             raise FalhaDoProvedor(
                 f"{self.nome} devolveu uma resposta que não consegui ler") from None
         except Exception as erro:
-            # Rede de segurança (ex.: http.client.HTTPException): a mensagem
-            # de uma exceção pode trazer a URL, e a URL do Google traz a chave.
+            # Rede de segurança (ex.: http.client.HTTPException): a mensagem de uma exceção pode
+            # trazer a URL ou um cabeçalho.
             raise FalhaDoProvedor(
                 f"{self.nome} falhou ({type(erro).__name__})") from None
 
     def gerar(self, modelo: str, mensagens: list[dict], max_tokens: int) -> str:
-        return _gravavel(self._gerar(modelo, mensagens, max_tokens))
+        self.cortado = False
+        texto, cortado = self._gerar(modelo, mensagens, max_tokens)
+        self.cortado = bool(cortado)
+        return _gravavel(texto)
 
-    def _gerar(self, modelo: str, mensagens: list[dict], max_tokens: int) -> str:
+    def _gerar(self, modelo: str, mensagens: list[dict], max_tokens: int) -> tuple[str, bool]:
+        """Devolve (texto, parou_no_limite)."""
         raise NotImplementedError
 
     def listar_modelos(self) -> list[str]:
@@ -103,9 +155,12 @@ class OpenAI(Provedor):
             "messages": [{"role": papeis[m["papel"]], "content": m["texto"]}
                          for m in mensagens],
         }
-        return self._executar(f"{self._base}/chat/completions", corpo,
-                              self._cabecalhos(),
-                              lambda r: r["choices"][0]["message"]["content"])
+
+        def extrair(r):
+            escolha = r["choices"][0]
+            return escolha["message"]["content"], escolha.get("finish_reason") == "length"
+
+        return self._executar(f"{self._base}/chat/completions", corpo, self._cabecalhos(), extrair)
 
     def listar_modelos(self):
         return self._executar(f"{self._base}/models", None, self._cabecalhos(),
@@ -132,9 +187,12 @@ class Anthropic(Provedor):
         }
         if sistema:
             corpo["system"] = sistema
-        return self._executar(f"{self._base}/messages", corpo, self._cabecalhos(),
-                              lambda r: "".join(b["text"] for b in r["content"]
-                                                if "text" in b))
+
+        def extrair(r):
+            texto = "".join(b["text"] for b in r["content"] if "text" in b)
+            return texto, r.get("stop_reason") == "max_tokens"
+
+        return self._executar(f"{self._base}/messages", corpo, self._cabecalhos(), extrair)
 
     def listar_modelos(self):
         return self._executar(f"{self._base}/models?limit=1000", None,
@@ -148,7 +206,8 @@ class Google(Provedor):
     _base = "https://generativelanguage.googleapis.com/v1beta"
 
     def _cabecalhos(self):
-        return {"Content-Type": "application/json"}
+        return {"x-goog-api-key": self._chave,
+                "Content-Type": "application/json"}
 
     def _gerar(self, modelo, mensagens, max_tokens):
         sistema = "\n\n".join(m["texto"] for m in mensagens if m["papel"] == "sistema")
@@ -159,14 +218,18 @@ class Google(Provedor):
         }
         if sistema:
             corpo["systemInstruction"] = {"parts": [{"text": sistema}]}
-        url = f"{self._base}/models/{urllib.parse.quote(modelo, safe='')}:generateContent?key={self._chave}"
-        return self._executar(url, corpo, self._cabecalhos(),
-                              lambda r: "".join(p["text"] for p in
-                                                r["candidates"][0]["content"]["parts"]))
+        url = f"{self._base}/models/{urllib.parse.quote(modelo, safe='')}:generateContent"
+
+        def extrair(r):
+            candidato = r["candidates"][0]
+            partes = candidato.get("content", {}).get("parts", [])   # cortado no limite pode vir sem partes
+            texto = "".join(p["text"] for p in partes if "text" in p)
+            return texto, candidato.get("finishReason") == "MAX_TOKENS"
+
+        return self._executar(url, corpo, self._cabecalhos(), extrair)
 
     def listar_modelos(self):
-        url = f"{self._base}/models?pageSize=1000&key={self._chave}"
-        return self._executar(url, None, self._cabecalhos(),
+        return self._executar(f"{self._base}/models?pageSize=1000", None, self._cabecalhos(),
                               lambda r: [m["name"].removeprefix("models/")
                                          for m in r["models"]])
 

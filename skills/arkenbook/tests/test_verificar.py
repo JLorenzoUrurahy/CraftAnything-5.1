@@ -467,3 +467,10 @@ def test_livro_grande_e_verificado_sem_travar():
                   termos={"Vale-Cinza": "x"})
     achados = verificar(livro, ficha)
     assert any(a.tipo == "termo-grafado-diferente" and a.capitulo == 300 for a in achados)
+
+
+def test_capitulo_cortado_pelo_limite_vira_achado():
+    livro = _livro_com("Marina olhou o mar.", "Marina viu o cais.")
+    livro.capitulos[1].cortado = True
+    achados = _tipos(verificar(livro, Ficha(personagens={"Marina": "x"})), "capitulo-cortado")
+    assert [(a.capitulo, a.detalhe) for a in achados] == [(2, livro.capitulos[1].titulo)]

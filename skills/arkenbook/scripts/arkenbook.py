@@ -242,7 +242,8 @@ def comando_escrever(args) -> int:
 
     try:
         with trava(pasta, ao_avisar=dizer):
-            resultado = escrever_livro(pasta, provedor, args.modelo, ao_progredir, ao_avisar=dizer)
+            resultado = escrever_livro(pasta, provedor, args.modelo, ao_progredir,
+                                       modelo_auxiliar=args.modelo_auxiliar, ao_avisar=dizer)
     except LivroOcupado as ocupado:
         quem = f"o processo {ocupado.pid}" if ocupado.pid else "outro processo"
         raise ErroDeUso(f"{quem} já está escrevendo este livro; acompanhe com status e não rode dois "
@@ -282,6 +283,9 @@ def comando_status(args) -> int:
     for capitulo in livro.capitulos:
         if capitulo.estado == "erro":
             print(f"capítulo {capitulo.numero} {capitulo.titulo}: {capitulo.erro}")
+        elif capitulo.estado == "pronto" and capitulo.cortado:
+            print(f"capítulo {capitulo.numero} {capitulo.titulo}: cortado pelo limite de tokens do modelo; "
+                  "o fim pode estar faltando")
     return 0
 
 
@@ -296,6 +300,10 @@ _FRASES_DOS_ACHADOS = {
     "termo-grafado-diferente": "grafia diferente da que a ficha fixou: {}",
     "pendencia-aberta": "o livro acabou e esta pendência não foi fechada: {}",
     "tamanho-fora-do-alvo": "capítulo fora do tamanho dos demais: {}",
+    "resumo-fora-do-tamanho": "{}",
+    "ficha-grande-demais": "{}",
+    "capitulo-cortado": 'o modelo parou no limite de tokens ao escrever "{}": o fim pode estar faltando; '
+                        'leia o final do capítulo',
 }
 
 
@@ -452,6 +460,8 @@ def _parser() -> argparse.ArgumentParser:
     escrever.add_argument("pasta")
     escrever.add_argument("--provedor", required=True)
     escrever.add_argument("--modelo", required=True)
+    escrever.add_argument("--modelo-auxiliar", metavar="M",
+                          help="modelo do mesmo provedor para o resumo e a ficha (padrão: o --modelo)")
     escrever.set_defaults(funcao=comando_escrever)
 
     status = sub.add_parser("status", help="mostra quantos capítulos estão prontos e quais falharam")

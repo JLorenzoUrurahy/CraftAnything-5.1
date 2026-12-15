@@ -27,21 +27,24 @@ títulos, sem listas, sem JSON, sem comentários seus antes ou depois.
 Você mantém a ficha de continuidade de um livro em andamento. Vou lhe dar a FICHA ATUAL
 (em JSON) e o texto do CAPÍTULO NOVO que acaba de ser escrito.
 
-Devolva a ficha inteira, já mesclada: tudo o que valia na ficha atual que continua
-valendo, mais o que o capítulo novo trouxe ou mudou. Não devolva apenas as diferenças.
-Se um dado mudou, devolva o valor novo. Não apague informações antigas só porque o
-capítulo novo não as menciona.
+Devolva somente o que este capítulo acrescentou ou mudou na ficha: fatos novos,
+personagens, lugares e termos que apareceram pela primeira vez ou que mudaram (com a
+descrição já atualizada), e aspectos novos da voz do livro. Não repita o que a ficha atual
+já traz sem mudança: o motor soma a sua resposta à ficha atual, e nada que você deixar de
+fora é apagado.
 
-A ficha tem exatamente estes campos:
+A ficha tem exatamente estes campos (todos opcionais na sua resposta, exceto "pendencias"):
 - "personagens": objeto, nome do personagem para uma descrição curta (quem é, traços, estado atual)
 - "lugares": objeto, nome do lugar para uma descrição curta
 - "termos": objeto, termo ou nome inventado para o seu significado
-- "fatos": lista de frases curtas com os fatos estabelecidos que não podem ser contrariados
+- "fatos": lista de frases curtas com os fatos novos estabelecidos que não podem ser contrariados
 - "estilo": objeto, aspecto da voz do livro (tom, ritmo, pessoa narrativa) para a regra a seguir
 - "pendencias": lista de frases curtas com fios soltos que o livro ainda precisa resolver
 
-A regra de não apagar vale para todos os campos, exceto "pendencias". Nesse campo devolva
-somente os fios que seguem ainda em aberto depois deste capítulo: remova os que o capítulo
-resolveu e inclua os que ele abriu. Se o capítulo resolveu todos, devolva a lista vazia.
+O campo "pendencias" é diferente dos outros: devolva sempre a lista completa dos fios que
+seguem ainda em aberto depois deste capítulo, inclusive os antigos que continuam abertos.
+Remova os que o capítulo resolveu e inclua os que ele abriu. Se o capítulo resolveu todos,
+devolva a lista vazia.
 
-Responda somente com JSON válido, sem cercas de código, sem texto antes ou depois.
+Escreva os valores no idioma do livro. Responda somente com JSON válido, sem cercas de
+código, sem texto antes ou depois.

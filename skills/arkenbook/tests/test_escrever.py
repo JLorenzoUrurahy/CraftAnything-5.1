@@ -1,4 +1,5 @@
 import json
+from dataclasses import asdict
 
 import pytest
 
@@ -236,3 +237,202 @@ def test_escrevendo_chega_ao_disco_antes_da_chamada_do_capitulo(tmp_path):
 
     escrever_livro(tmp_path, ConfereEstado(), "m")
     assert vistos == [(1, "escrevendo"), (2, "escrevendo"), (3, "escrevendo"), (4, "escrevendo")]
+
+
+# --- o que já se esperava e faltava testar -----------------------------------------------------
+
+def test_resumo_vazio_mantem_o_anterior_e_avisa(tmp_path):
+    class ResumoVazioNoDois(ProvedorBom):
+        def gerar(self, modelo, mensagens, max_tokens):
+            if _tipo(mensagens) == "resumo" and "texto do capitulo 2" in mensagens[-1]["texto"]:
+                return "   "
+            return super().gerar(modelo, mensagens, max_tokens)
+
+    vistos = []
+
+    class Espia(ResumoVazioNoDois):
+        def gerar(self, modelo, mensagens, max_tokens):
+            if _tipo(mensagens) == "capitulo" and _numero(mensagens) == 3:
+                vistos.append(ler_continuidade(tmp_path)[1])
+            return super().gerar(modelo, mensagens, max_tokens)
+
+    escrever_livro(tmp_path, Espia(), "m")
+    assert vistos == ["resumo novo"]   # o do capítulo 1 ficou
+    assert "capítulo 2: resumo vazio" in (tmp_path / "avisos.log").read_text(encoding="utf-8")
+
+
+def test_ficha_malformada_mantem_a_ficha_anterior(tmp_path):
+    class QuebraNaSegunda(ProvedorBom):
+        def gerar(self, modelo, mensagens, max_tokens):
+            if _tipo(mensagens) == "ficha" and "texto do capitulo 1" not in mensagens[-1]["texto"]:
+                return "isto não é JSON {{{"
+            return super().gerar(modelo, mensagens, max_tokens)
+
+    escrever_livro(tmp_path, QuebraNaSegunda(), "m")
+    ficha, _ = ler_continuidade(tmp_path)
+    assert ficha.personagens == {"Marina": "a capitã"} and ficha.fatos == ["a torre caiu"]
+
+
+def test_aviso_no_avisos_log_sai_numa_linha_sem_caractere_de_controle(tmp_path):
+    class FalhaFeia(ProvedorBom):
+        def gerar(self, modelo, mensagens, max_tokens):
+            if _tipo(mensagens) == "resumo":
+                raise FalhaDoProvedor("erro\x1b[2J com\nduas linhas‮")
+            return super().gerar(modelo, mensagens, max_tokens)
+
+    escrever_livro(tmp_path, FalhaFeia(), "m")
+    linhas = (tmp_path / "avisos.log").read_text(encoding="utf-8").splitlines()
+    assert len(linhas) == 4
+    assert all("\x1b" not in l and "‮" not in l for l in linhas)
+    assert "erro[2J com duas linhas" in linhas[0]
+
+
+# --- B1: o limite do modelo ---------------------------------------------------------------------
+
+class Cortador(ProvedorBom):
+    """Diz, como um provedor de verdade, se a última resposta parou no limite de tokens."""
+
+    def __init__(self, cortar=(), capitulos=None):
+        self.cortar = set(cortar)
+        self.capitulos = capitulos   # só estes números de capítulo vêm cortados
+        self.cortado = False
+
+    def gerar(self, modelo, mensagens, max_tokens):
+        tipo = _tipo(mensagens)
+        self.cortado = tipo in self.cortar and (
+            self.capitulos is None or tipo != "capitulo" or _numero(mensagens) in self.capitulos)
+        if self.cortado and tipo == "resumo":
+            return "resumo pela met"
+        if self.cortado and tipo == "ficha":
+            return '{"personagens": {"Rui": "o irmão"}}'
+        return super().gerar(modelo, mensagens, max_tokens)
+
+
+def test_capitulo_cortado_fica_pronto_marcado_e_avisado(tmp_path):
+    avisos = []
+    escrever_livro(tmp_path, Cortador(cortar={"capitulo"}, capitulos={2}), "m", ao_avisar=avisos.append)
+    livro = carregar(tmp_path)
+    assert [c.estado for c in livro.capitulos] == ["pronto"] * 4
+    assert [c.cortado for c in livro.capitulos] == [False, True, False, False]
+    assert livro.capitulos[1].texto == "texto do capitulo 2"
+    dados = json.loads((tmp_path / "livro.json").read_text(encoding="utf-8"))
+    assert dados["capitulos"][1]["cortado"] is True and "cortado" not in dados["capitulos"][0]
+    assert len(avisos) == 1 and "capítulo 2" in avisos[0] and "limite" in avisos[0]
+    assert "capítulo 2:" in (tmp_path / "avisos.log").read_text(encoding="utf-8")
+
+
+def test_capitulo_reescrito_sem_corte_perde_a_marca_de_cortado(tmp_path):
+    escrever_livro(tmp_path, Cortador(cortar={"capitulo"}, capitulos={4}), "m")
+    livro = carregar(tmp_path)
+    livro.capitulos[3].estado = "pendente"
+    salvar(livro, tmp_path, textos=False)
+    escrever_livro(tmp_path, ProvedorBom(), "m")
+    assert carregar(tmp_path).capitulos[3].cortado is False
+
+
+def test_livro_json_antigo_sem_o_campo_cortado_carrega(tmp_path):
+    dados = json.loads((tmp_path / "livro.json").read_text(encoding="utf-8"))
+    assert all("cortado" not in c for c in dados["capitulos"])
+    assert all(c.cortado is False for c in carregar(tmp_path).capitulos)
+
+
+@pytest.mark.parametrize("tipo", ["resumo", "ficha"])
+def test_resumo_ou_ficha_cortados_mantem_o_anterior_e_avisam(tmp_path, tipo):
+    escrever_livro(tmp_path, Cortador(cortar={tipo}), "m")
+    ficha, resumo = ler_continuidade(tmp_path)
+    if tipo == "resumo":
+        assert resumo == ""
+    else:
+        assert ficha.personagens == {}
+    log = (tmp_path / "avisos.log").read_text(encoding="utf-8")
+    assert log.count("cortado pelo limite") == 4
+
+
+def test_cada_chamada_manda_o_seu_limite_de_tokens(tmp_path):
+    vistos = {}
+
+    class Mede(ProvedorBom):
+        def gerar(self, modelo, mensagens, max_tokens):
+            vistos.setdefault(_tipo(mensagens), set()).add(max_tokens)
+            return super().gerar(modelo, mensagens, max_tokens)
+
+    escrever_livro(tmp_path, Mede(), "m")
+    assert vistos == {"capitulo": {8000}, "resumo": {2000}, "ficha": {3000}}
+
+
+# --- B3: um modelo mais barato para a memória ----------------------------------------------------
+
+def test_modelo_auxiliar_faz_o_resumo_e_a_ficha_inclusive_ao_refazer(tmp_path):
+    modelos = []
+
+    class Anota(ProvedorBom):
+        def gerar(self, modelo, mensagens, max_tokens):
+            modelos.append((_tipo(mensagens), modelo))
+            return super().gerar(modelo, mensagens, max_tokens)
+
+    escrever_livro(tmp_path, Anota(), "grande", modelo_auxiliar="pequeno")
+    assert {m for t, m in modelos if t == "capitulo"} == {"grande"}
+    assert {m for t, m in modelos if t != "capitulo"} == {"pequeno"}
+    (tmp_path / "continuidade.json").unlink()
+    modelos.clear()
+    escrever_livro(tmp_path, Anota(), "grande", modelo_auxiliar="pequeno")
+    assert len(modelos) == 8 and {m for _, m in modelos} == {"pequeno"}
+
+
+def test_sem_modelo_auxiliar_tudo_usa_o_modelo(tmp_path):
+    modelos = set()
+
+    class Anota(ProvedorBom):
+        def gerar(self, modelo, mensagens, max_tokens):
+            modelos.add(modelo)
+            return super().gerar(modelo, mensagens, max_tokens)
+
+    escrever_livro(tmp_path, Anota(), "grande")
+    assert modelos == {"grande"}
+
+
+# --- B2: a ficha pede só o que mudou --------------------------------------------------------------
+
+def test_trinta_capitulos_de_ficha_por_diferenca_acumulam_tudo(tmp_path):
+    from verificar import TETO_FICHA_CARACTERES, verificar
+    capitulos = [Capitulo(i, f"Cap {i}", f"escreva {i}", "pendente") for i in range(1, 31)]
+    salvar(Livro("T", "A", "pt", "editorial-classico", "6x9", "b", capitulos), tmp_path)
+    tamanhos, abertas = [], []
+
+    class SoADiferenca(ProvedorBom):
+        def gerar(self, modelo, mensagens, max_tokens):
+            tipo = _tipo(mensagens)
+            if tipo != "ficha":
+                return super().gerar(modelo, mensagens, max_tokens)
+            atual = json.loads(mensagens[-1]["texto"].partition("\n\nCAPÍTULO NOVO\n")[0]
+                               .removeprefix("FICHA ATUAL\n"))
+            tamanhos.append(len(json.dumps(atual, ensure_ascii=False)))
+            abertas.append(atual["pendencias"])
+            n = int(mensagens[-1]["texto"].rsplit(" ", 1)[1])
+            pendencias = [p for p in atual["pendencias"] if not (n == 25 and p == "o mapa roubado")]
+            if n == 2:
+                pendencias.append("o mapa roubado")
+            return json.dumps({
+                "fatos": [f"No capítulo {n}, fato {i}: a comitiva atravessou o desfiladeiro e perdeu "
+                          f"duas mulas na travessia." for i in range(6)],
+                "personagens": {f"Personagem {n}": "descrição curta com traços e estado atual"},
+                "pendencias": pendencias,
+            }, ensure_ascii=False)
+
+    escrever_livro(tmp_path, SoADiferenca(), "m")
+    ficha, _ = ler_continuidade(tmp_path)
+    assert len(ficha.fatos) == 180 and len(ficha.personagens) == 30
+    assert abertas[2] == ["o mapa roubado"] and abertas[24] == ["o mapa roubado"]   # antes dos caps. 3 e 25
+    assert ficha.pendencias == []                                                   # fechada no 25
+    achados = [a for a in verificar(carregar(tmp_path), ficha) if a.tipo == "ficha-grande-demais"]
+    assert len(json.dumps(asdict(ficha), ensure_ascii=False)) > TETO_FICHA_CARACTERES
+    assert len(achados) == 1
+    assert tamanhos[1] < TETO_FICHA_CARACTERES   # no começo a ficha era pequena
+
+
+def test_prompt_da_ficha_pede_so_o_que_o_capitulo_trouxe_e_as_pendencias_completas():
+    from continuidade import carregar_prompt
+    texto = carregar_prompt("ficha")
+    assert "Não devolva apenas as diferenças" not in texto
+    assert "somente o que este capítulo acrescentou ou mudou" in texto
+    assert "lista completa" in texto

@@ -68,7 +68,7 @@ python3 -I scripts/arkenbook.py sumario ~/livros/bolos --de sumario-novo.md
 python3 -I scripts/arkenbook.py modelos --provedor openai
 
 # 4. escreve os capítulos que não estão prontos, imprimindo "capítulo N de T"
-python3 -I scripts/arkenbook.py escrever ~/livros/bolos --provedor openai --modelo <modelo>
+python3 -I scripts/arkenbook.py escrever ~/livros/bolos --provedor openai --modelo <modelo> --modelo-auxiliar <modelo-barato>
 
 # 5. quantos prontos, quantos pendentes, e a mensagem de cada capítulo com erro
 python3 -I scripts/arkenbook.py status ~/livros/bolos
@@ -81,11 +81,23 @@ python3 -I scripts/arkenbook.py exportar ~/livros/bolos --pdf --variacao marfim 
 ```
 
 - `--provedor` é `openai`, `anthropic` ou `google`. O `<modelo>` é um dos nomes que `modelos` listou; mostre a lista ao usuário e deixe-o escolher.
+- `--modelo-auxiliar` (opcional) é um modelo mais barato do mesmo provedor para o resumo e a ficha, duas chamadas curtas por capítulo; sem ele, tudo usa o `--modelo`. Com um modelo barato ali a conta cai mais ou menos pela metade. Sugira ao usuário um modelo pequeno da mesma lista.
 - `sumario --de ARQ` usa o mesmo formato de marcador do briefing (o texto antes do primeiro marcador é ignorado). Casa os capítulos pelo título: o texto já escrito acompanha o título, e um capítulo renomeado na mesma posição mantém o texto. Para cada renomeação com texto o comando imprime uma linha `capítulo N: "A" virou "C"…`: leia cada uma ao usuário e confirme que é uma renomeação e não a troca por um capítulo novo. O comando apaga os arquivos dos capítulos antigos que substituiu e lista cada um (`arquivo removido: …`); nunca toca em outro arquivo. Um arquivo sem nenhum marcador é recusado (código 2). Se o novo sumário apagaria texto já escrito, o comando recusa e nomeia os capítulos; `--descartar` aceita a perda (confirme com o usuário antes).
 - `verificar` lista, por capítulo, o que vale conferir: nome próprio que não está na ficha, termo escrito diferente do que a ficha fixou, pendência ainda aberta com o livro todo pronto, capítulo bem maior ou menor que os outros, resumo ou ficha fora do tamanho. Depois mostra as linhas do `avisos.log` (atualizações de resumo ou ficha que falharam). Mostre ao usuário e deixe-o decidir o que corrigir. A checagem de nomes é uma heurística e aponta a mais, principalmente em inglês (dias, meses, nacionalidades): cada achado é para conferir, não prova de erro.
 - `exportar` exige `--pdf` e ao menos um capítulo `pronto`. `--variacao` é a paleta e as fontes do estilo (padrão: a primeira); `--nivel` é o tamanho da letra: `pequeno`, `medio` ou `grande`. Ao fim, diz o número de páginas e, se algum capítulo não estava `pronto`, quantos ficaram de fora do PDF: repasse essa linha ao usuário.
 
-**Códigos de saída:** `0` deu certo; `3` o `verificar` achou algo a conferir (não é falha); `2` erro de uso (argumento, arquivo ou pasta errados, chave ausente, provedor, estilo, formato, variação ou nível desconhecidos, livro sem capítulos, nada a exportar); `1` falha do provedor ou da impressão. Em `1` a mensagem do provedor aparece, sem a chave.
+**Códigos de saída:** `0` deu certo; `3` o `verificar` achou algo a conferir, ou o `continuidade.json` está ausente ou ilegível e o livro não pôde ser conferido por inteiro (não é falha); `2` erro de uso (argumento, arquivo ou pasta errados, chave ausente, provedor, estilo, formato, variação ou nível desconhecidos, livro sem capítulos, nada a exportar, `prompts.md` sem uma seção, outro `escrever` rodando na pasta); `1` falha do provedor ou da impressão; `130` interrompido. Em `1` sai uma linha com o código HTTP e, quando o provedor explica, o tipo e a mensagem de erro dele, com a chave trocada por `[chave]`; numa chave recusada (401 ou 403) o corpo da resposta nem é lido.
+
+**O que dizer ao usuário quando o provedor falha:**
+
+| O que aparece | O que é | O que fazer |
+|---|---|---|
+| HTTP 401 ou 403, "recusou a chave" | a chave está errada, expirou ou não tem acesso | conferir a variável `ARKENBOOK_CHAVE_*` |
+| HTTP 404 | o nome do modelo não existe para essa chave | rodar `modelos` e escolher um nome da lista |
+| HTTP 429 | limite de uso ou crédito acabou | esperar, ou pôr crédito na conta do provedor, e rodar de novo |
+| HTTP 400 | o modelo recusou um parâmetro do pedido | tentar outro modelo da lista |
+| HTTP 5xx, ou "não respondeu" | o provedor caiu ou demorou demais | rodar o mesmo comando de novo |
+| capítulo "cortado pelo limite" | o modelo gastou o limite de tokens antes de terminar (um modelo que raciocina pode gastá-lo pensando) | ler o fim do capítulo; se faltar, refazê-lo com outro modelo |
 
 ## Rodar o `escrever`
 
