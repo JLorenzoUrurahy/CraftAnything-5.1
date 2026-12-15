@@ -187,11 +187,12 @@ def _repete_o_titulo(subtitulo: str, titulo: str) -> bool:
 def _markdown(texto: str, titulo: str = "") -> str:
     """O markdown que um modelo devolve, em HTML de livro. Escapa TUDO primeiro; só depois reconhece
     a marcação, linha a linha: # a ###### viram subtítulo (h2 ou h3, nunca h1), -, * e 1. viram lista
-    (sem aninhar: item recuado é item comum), > vira citação, ---, *** e * * * viram quebra de cena.
-    Linha em branco separa parágrafos; quebra simples é espaço, salvo antes de travessão de diálogo.
-    Um subtítulo no alto que repete o título do capítulo, ou que é "Capítulo N…", sai."""
+    (sem aninhar: item recuado é item comum; a numerada só começa no 1), > vira citação, ---, *** e
+    * * * viram quebra de cena. Linha em branco separa parágrafos; quebra simples é espaço, salvo antes
+    de travessão de diálogo. Um subtítulo que repete o título do capítulo, ou que é "Capítulo N…", sai
+    quando está no alto ou logo depois de um primeiro parágrafo."""
     linhas = html.escape(texto.replace("\r\n", "\n").replace("\r", "\n").strip(), quote=True).split("\n")
-    blocos: list[tuple] = []   # ("titulo", nivel, texto) | ("p", [linhas]) | ("lista", tag, inicio, [itens])
+    blocos: list = []          # ("titulo", nivel, texto) | ("p", [linhas]) | ("lista", tag, [itens])
     #                            | ("citacao", [[linhas]]) | ("cena",)
     aberto = None              # o bloco que ainda recebe linhas
 
@@ -219,25 +220,34 @@ def _markdown(texto: str, titulo: str = "") -> str:
                 aberto[1][-1].append(conteudo)
             continue
         item, numerado = _ITEM.fullmatch(linha), _ITEM_NUMERADO.fullmatch(linha)
+        continua_numerada = aberto is not None and aberto[0] == "lista" and aberto[1] == "ol"
+        if numerado and not continua_numerada and int(numerado.group(1)) != 1:
+            numerado = None   # "12. Depois veio dezembro." é frase: lista numerada só começa em 1
         if item or numerado:
             tag = "ul" if item else "ol"
             if aberto is None or aberto[0] != "lista" or aberto[1] != tag:
-                aberto = ("lista", tag, int(numerado.group(1)) if numerado else 1, [])
+                aberto = ("lista", tag, [])
                 blocos.append(aberto)
-            aberto[3].append((item.group(1) if item else numerado.group(2)).strip())
+            aberto[2].append((item.group(1) if item else numerado.group(2)).strip())
             continue
         if _TRAVESSAO.match(linha) or aberto is None:
             aberto = ("p", [crua])
             blocos.append(aberto)
         elif aberto[0] == "lista":
-            aberto[3][-1] += " " + crua      # continuação do último item
+            aberto[2][-1] += " " + crua      # continuação do último item
         elif aberto[0] == "citacao":
             aberto[1][-1].append(crua)       # continuação da citação
         else:
             aberto[1].append(crua)
 
-    if blocos and blocos[0][0] == "titulo" and _repete_o_titulo(blocos[0][2], titulo):
-        blocos = blocos[1:]
+    # O título repetido sai se for o primeiro bloco, ou o segundo logo depois de um primeiro parágrafo
+    # (a frase de conversa que o modelo pôs antes: ela fica, porque o motor não adivinha o que é conversa).
+    for posicao in (0, 1):
+        if posicao and not (blocos and blocos[0][0] == "p"):
+            break
+        if len(blocos) > posicao and blocos[posicao][0] == "titulo" and _repete_o_titulo(blocos[posicao][2], titulo):
+            del blocos[posicao]
+            break
 
     saida = []
     for bloco in blocos:
@@ -247,9 +257,8 @@ def _markdown(texto: str, titulo: str = "") -> str:
         elif bloco[0] == "cena":
             saida.append('<div class="cena">* * *</div>')
         elif bloco[0] == "lista":
-            _, tag, inicio, itens = bloco
-            abre = f'<{tag} start="{inicio}">' if tag == "ol" and inicio != 1 else f"<{tag}>"
-            saida.append("\n".join([abre, *(f"<li>{_inline(i)}</li>" for i in itens), f"</{tag}>"]))
+            _, tag, itens = bloco
+            saida.append("\n".join([f"<{tag}>", *(f"<li>{_inline(i)}</li>" for i in itens), f"</{tag}>"]))
         elif bloco[0] == "citacao":
             paragrafos = [f"<p>{_inline(' '.join(p))}</p>" for p in bloco[1] if p]
             if paragrafos:

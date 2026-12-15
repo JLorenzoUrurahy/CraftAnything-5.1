@@ -384,7 +384,25 @@ def test_titulo_no_alto_que_e_capitulo_n_sai(linha):
 
 def test_titulo_que_nao_esta_no_alto_ou_e_outro_fica():
     assert _markdown("# Ingredientes\n\nTexto.", "A massa") == "<h2>Ingredientes</h2>\n<p>Texto.</p>"
-    assert "<h2>A massa</h2>" in _markdown("Texto.\n\n## A massa\n\nMais.", "A massa")
+    # depois do segundo bloco, um subtítulo igual ao título é do autor e fica
+    assert "<h2>A massa</h2>" in _markdown("Texto.\n\nOutro.\n\n## A massa\n\nMais.", "A massa")
+
+
+@pytest.mark.parametrize("cabecalho", ["# Capítulo 1: A massa", "# A massa", "## Capítulo 1"])
+def test_titulo_logo_depois_de_um_primeiro_paragrafo_tambem_sai(cabecalho):
+    texto = f"Claro! Aqui está o capítulo:\n\n{cabecalho}\n\nA manteiga precisa estar mole."
+    # a frase de conversa fica: o motor nunca adivinha o que é conversa
+    assert _markdown(texto, "A massa") == (
+        "<p>Claro! Aqui está o capítulo:</p>\n<p>A manteiga precisa estar mole.</p>")
+
+
+def test_subtitulo_diferente_depois_do_primeiro_paragrafo_fica():
+    assert _markdown("Abertura.\n\n## Ingredientes\n\nTexto.", "A massa") == (
+        "<p>Abertura.</p>\n<h2>Ingredientes</h2>\n<p>Texto.</p>")
+
+
+def test_titulo_depois_de_uma_lista_no_alto_fica():
+    assert "<h2>A massa</h2>" in _markdown("- um\n- dois\n\n# A massa\n\nTexto.", "A massa")
 
 
 def test_cerquilhas_viram_subtitulo_e_nunca_um_segundo_h1():
@@ -405,10 +423,18 @@ def test_lista_com_hifen_ou_asterisco_vira_ul():
     assert _markdown("* 200 g de farinha\n* 3 ovos", "T") == esperado
 
 
-def test_lista_numerada_vira_ol_e_comeca_no_numero_dado():
+def test_lista_numerada_que_comeca_em_1_vira_ol():
     assert _markdown("1. Bata a manteiga.\n2. Junte os ovos.", "T") == (
         "<ol>\n<li>Bata a manteiga.</li>\n<li>Junte os ovos.</li>\n</ol>")
-    assert _markdown("3. Asse.\n4. Sirva.", "T").startswith('<ol start="3">')
+    assert _markdown("1) Bata.\n3) Asse.", "T") == "<ol>\n<li>Bata.</li>\n<li>Asse.</li>\n</ol>"
+
+
+@pytest.mark.parametrize("texto", ["12. Depois veio dezembro.", "3. Asse.\n4. Sirva.",
+                                   "Foi assim.\n\n1999. O ano em que tudo mudou."])
+def test_numero_seguido_de_ponto_que_nao_comeca_em_1_e_paragrafo(texto):
+    saida = _markdown(texto, "T")
+    assert "<ol" not in saida and "<li>" not in saida
+    assert saida.endswith("</p>")
 
 
 def test_item_aninhado_vira_item_comum_da_mesma_lista():
