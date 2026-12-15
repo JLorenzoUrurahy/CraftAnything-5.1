@@ -29,13 +29,14 @@ MAX_TOKENS_FICHA = 3000
 
 ARQUIVO_AVISOS = "avisos.log"
 ARQUIVO_TRAVA = "escrever.trava"
+# uma trava ainda sem PID e mais nova que isso é de quem acabou de criá-la
 TRAVA_RECENTE_SEGUNDOS = 10
 # a linha do avisos.log de um capítulo cortado (o verificar a mostra separada das do resumo e da ficha)
 AVISO_CAPITULO_CORTADO = ("o modelo parou no limite de tokens e o texto pode ter ficado sem o fim; o capítulo "
                           "foi guardado assim mesmo")
 # capítulo vazio E cortado: repetir com o mesmo modelo gasta o mesmo limite de novo
 ERRO_LIMITE_SEM_TEXTO = ("o modelo gastou todo o limite de tokens antes de escrever qualquer texto (um modelo "
-                         "que raciocina pode gastá-lo todo pensando); tente outro modelo")   # uma trava ainda sem PID e mais nova que isso é de quem acabou de criá-la
+                         "que raciocina pode gastá-lo todo pensando); tente outro modelo")
 
 
 class LivroOcupado(Exception):
@@ -153,11 +154,11 @@ def _ponto_de_partida(pasta: Path, capitulos, ao_avisar) -> tuple[Ficha, str, in
     if prontos:
         # A memória velha não vale mais: grava o ponto zero antes da primeira chamada, para que uma
         # falha no meio deixe a memória refeita até ali, e nunca uma memória vazia com a marca adiante.
-        salvar_continuidade(pasta, Ficha(), "", ate_capitulo=0)
         if ao_avisar:
             ao_avisar(f"A memória do livro (resumo e ficha) vai ser refeita desde o capítulo 1, relendo "
                       f"{prontos} {'capítulo pronto' if prontos == 1 else 'capítulos prontos'}: custa duas "
                       f"chamadas curtas ao modelo por capítulo.")
+        salvar_continuidade(pasta, Ficha(), "", ate_capitulo=0)
     return Ficha(), "", 0
 
 
@@ -232,7 +233,8 @@ def _dobrar(pasta, idioma, capitulo, provedor, modelo, resumo, ficha, prompts) -
     except FalhaDoProvedor as falha:
         raise FalhaNaMemoria(
             f"{falha} (ao atualizar o resumo e a ficha do capítulo {capitulo.numero}, que está pronto e "
-            f"guardado; a memória ficou como estava, e rodar o mesmo comando de novo continua dali)") from None
+            f"guardado; rodar o mesmo comando de novo continua dali).\nSe o mesmo erro voltar neste capítulo, "
+            f"repetir não adianta: use outro --modelo-auxiliar (ou outro provedor)") from None
     for aviso in avisos:
         _avisar(pasta, capitulo.numero, aviso)
     return resumo, ficha

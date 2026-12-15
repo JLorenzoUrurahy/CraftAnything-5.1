@@ -151,8 +151,8 @@ def _apagar_arquivos_substituidos(livro: Livro, pasta: Path, caminhos_antigos: l
 def _livro_ocupado(ocupado: LivroOcupado, pasta: Path, o_que_fazer: str) -> str:
     """Uma linha: quem tem a trava, o que fazer, e que apagar a trava resolve se nada estiver rodando."""
     quem = f"o processo {ocupado.pid}" if ocupado.pid else "outro processo"
-    return (f"{quem} já está escrevendo este livro; {o_que_fazer}. Se nenhum escrever estiver rodando, "
-            f"apague o arquivo {pasta / ARQUIVO_TRAVA} e rode de novo")
+    return (f"{quem} está usando este livro (outro comando do ArkenBook, como o escrever ou o sumario --de); "
+            f"{o_que_fazer}. Se nenhum escrever estiver rodando, apague o arquivo {pasta / ARQUIVO_TRAVA} e rode de novo")
 
 
 def _trocar_sumario(pasta: Path, livro: Livro, arquivo: str, descartar: bool) -> int:

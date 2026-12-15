@@ -289,7 +289,7 @@ def test_falha_do_provedor_ao_refazer_a_memoria_nao_avanca_a_marca(tmp_path, mon
     assert _rodar_cli(tmp_path, falhando, monkeypatch) == 1
     captura = capsys.readouterr()
     linhas_de_erro = [l for l in captura.err.splitlines() if l.strip()]
-    assert len(linhas_de_erro) == 1 and "HTTP 429" in linhas_de_erro[0]
+    assert len(linhas_de_erro) <= 2 and "HTTP 429" in linhas_de_erro[0]
     assert "Todos os capítulos estão prontos" not in captura.out
     assert _marca(tmp_path) == 0
     assert falhando.chamadas == [("resumo", "C1")]
@@ -528,3 +528,33 @@ def test_prompts_md_com_secao_quebrada_sai_com_2_sem_chamada_nenhuma(tmp_path, m
     assert len(erro.strip().splitlines()) == 1 and "ficha" in erro
     assert falso.chamadas == []
     assert {c.estado for c in carregar(tmp_path).capitulos} == {"pendente"}
+
+
+# --- rodada 3: o texto da falha repetida e a ordem do aviso da memória refeita -----------------
+
+def test_aviso_da_memoria_refeita_sai_antes_da_primeira_gravacao(tmp_path, monkeypatch):
+    import escrever
+    _livro(tmp_path)
+    escrever_livro(tmp_path, Falso(), "m")
+    (tmp_path / "continuidade.json").unlink()
+    eventos = []
+    original = escrever.salvar_continuidade
+
+    def espia(pasta, ficha, resumo, ate_capitulo=None):
+        eventos.append(("grava", ate_capitulo))
+        return original(pasta, ficha, resumo, ate_capitulo=ate_capitulo)
+
+    monkeypatch.setattr(escrever, "salvar_continuidade", espia)
+    escrever_livro(tmp_path, Falso(), "m", ao_avisar=lambda linha: eventos.append(("aviso", linha)))
+    assert eventos[0][0] == "aviso" and "refeita" in eventos[0][1]
+    assert eventos[1] == ("grava", 0)
+
+
+def test_falha_na_memoria_diz_que_repetir_continua_e_que_o_erro_repetido_pede_outro_modelo_auxiliar(
+        tmp_path, monkeypatch, capsys):
+    _livro(tmp_path)
+    falhando = FalhaNaMemoria(lambda tipo, titulo: tipo == "resumo")
+    assert _rodar_cli(tmp_path, falhando, monkeypatch) == 1
+    erro = capsys.readouterr().err.strip()
+    assert len(erro.splitlines()) <= 2
+    assert "--modelo-auxiliar" in erro and "de novo" in erro
