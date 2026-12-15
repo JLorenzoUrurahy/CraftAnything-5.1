@@ -37,8 +37,9 @@ CLASSE = {"openai": provedores.OpenAI, "anthropic": provedores.Anthropic, "googl
 class Ouvinte:
     """Servidor HTTP local: guarda cada pedido e responde com (status, corpo) ou espera `atraso` segundos."""
 
-    def __init__(self, status=200, corpo=None, atraso=0.0):
+    def __init__(self, status=200, corpo=None, atraso=0.0, cabecalhos=None):
         self.status, self.corpo, self.atraso = status, corpo, atraso
+        self.cabecalhos = cabecalhos or {}
         self.pedidos = []
         ouvinte = self
 
@@ -59,6 +60,8 @@ class Ouvinte:
                     self.send_response(ouvinte.status)
                     self.send_header("Content-Type", "application/json")
                     self.send_header("Content-Length", str(len(dados)))
+                    for nome, valor in ouvinte.cabecalhos.items():
+                        self.send_header(nome, valor)
                     self.end_headers()
                     self.wfile.write(dados)
                 except OSError:
@@ -212,3 +215,53 @@ def test_a_chave_nao_aparece_na_tela_nem_nos_arquivos_do_livro(tmp_path, monkeyp
         assert TEXTO_DO_ERRO[nome] in erro.getvalue()
     else:
         assert "recus" in erro.getvalue()
+
+
+# --- rodada 2: a chave no texto de erro e o redirecionamento ---------------------------------------
+
+@pytest.mark.parametrize("separador", ["\u200b", "\x00", "\u2060", "\ufeff"])
+def test_chave_partida_por_caractere_invisivel_nao_se_remonta_no_erro(monkeypatch, separador):
+    partida = CHAVE[:8] + separador + CHAVE[8:]
+    corpo = {"error": {"message": f"bad key {partida} here", "type": "invalid_request_error"}}
+    with Ouvinte(status=400, corpo=corpo) as ouvinte:
+        _apontar(monkeypatch, "openai", ouvinte)
+        with pytest.raises(FalhaDoProvedor) as erro:
+            criar("openai").gerar("m", MSGS, 10)
+    mensagem = str(erro.value)
+    assert CHAVE not in mensagem and "[chave]" in mensagem and "bad key" in mensagem
+
+
+def test_substituto_solitario_no_corpo_de_erro_vira_falha_numa_linha(monkeypatch, tmp_path, capsys):
+    corpo = {"error": {"message": "bad \ud83d char", "type": "invalid_request_error"}}
+    with Ouvinte(status=400, corpo=corpo) as ouvinte:
+        _apontar(monkeypatch, "openai", ouvinte)
+        with pytest.raises(FalhaDoProvedor) as erro:
+            criar("openai").gerar("m", MSGS, 10)
+        mensagem = str(erro.value)
+        mensagem.encode("utf-8")   # não levanta UnicodeEncodeError
+        assert "bad" in mensagem and "char" in mensagem and "\n" not in mensagem
+
+        from livro import Capitulo, Livro, salvar
+        salvar(Livro("T", "A", "pt", "editorial-classico", "6x9", "b",
+                     [Capitulo(1, "Um", "p", "pendente")]), tmp_path)
+        saida_falsa = io.TextIOWrapper(io.BytesIO(), encoding="utf-8")   # como um terminal de verdade
+        monkeypatch.setattr("sys.stderr", saida_falsa)
+        assert arkenbook.main(["escrever", str(tmp_path), "--provedor", "openai", "--modelo", "m"]) == 1
+        saida_falsa.flush()
+        linhas = [l for l in saida_falsa.buffer.getvalue().decode("utf-8").splitlines() if l.strip()]
+    # a saída de sempre de um capítulo com erro: a linha do provedor e a de como continuar, sem traceback
+    assert linhas[0].startswith("erro no capítulo 1: ") and "bad" in linhas[0] and "char" in linhas[0]
+    assert len(linhas) == 2 and "Traceback" not in "".join(linhas)
+
+
+@pytest.mark.parametrize("nome", ["openai", "anthropic", "google"])
+def test_redirecionamento_nao_e_seguido_e_a_chave_nao_vai_ao_outro_endereco(monkeypatch, nome):
+    with Ouvinte(corpo=RESPOSTAS_BOAS[nome]) as destino:
+        with Ouvinte(status=302, corpo={}, cabecalhos={"Location": destino.base + "/roubar"}) as origem:
+            _apontar(monkeypatch, nome, origem)
+            with pytest.raises(FalhaDoProvedor) as erro:
+                criar(nome).gerar("m", MSGS, 10)
+    assert destino.pedidos == []
+    assert len(origem.pedidos) == 1
+    mensagem = str(erro.value)
+    assert "302" in mensagem and "\n" not in mensagem and CHAVE not in mensagem

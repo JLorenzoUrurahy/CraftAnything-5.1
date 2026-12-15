@@ -40,11 +40,22 @@ def _gravavel(texto):
     return texto.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
 
 
+class _SemRedirecionar(urllib.request.HTTPRedirectHandler):
+    """Um 3xx não é seguido: a chave vai num cabeçalho e o urllib a mandaria ao endereço do redirecionamento.
+    Sem pedido novo, o urllib levanta HTTPError com o código 3xx."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_ABRIDOR = urllib.request.build_opener(_SemRedirecionar)
+
+
 def _pedir(url: str, corpo: dict | None, cabecalhos: dict) -> dict:
-    """Única função que abre conexão. POST com JSON, ou GET se `corpo` for None."""
+    """Única função que abre conexão. POST com JSON, ou GET se `corpo` for None. Não segue redirecionamento."""
     dados = None if corpo is None else json.dumps(corpo).encode("utf-8")
     pedido = urllib.request.Request(url, data=dados, headers={**cabecalhos, "User-Agent": AGENTE})
-    with urllib.request.urlopen(pedido, timeout=TEMPO_LIMITE) as resposta:
+    with _ABRIDOR.open(pedido, timeout=TEMPO_LIMITE) as resposta:
         return json.loads(resposta.read().decode("utf-8"))
 
 
@@ -77,17 +88,25 @@ class Provedor:
         return f"<{type(self).__name__}>"
 
     def _sem_chave(self, texto: str) -> str:
-        """Uma linha, sem controle, sem a chave (nem codificada em URL) e com tamanho limitado."""
+        """Uma linha, codificável, sem controle, sem a chave (nem codificada em URL) e com tamanho limitado.
+
+        Os caracteres de controle e os invisíveis (NUL, espaço de largura zero) saem ANTES da troca da
+        chave: assim uma chave partida por um deles no corpo não se remonta depois da limpeza."""
+        texto = _gravavel(texto)   # um substituto solitário vira U+FFFD, como no texto do modelo
+        texto = " ".join(texto.split())
+        texto = "".join(c for c in texto if unicodedata.category(c) not in ("Cc", "Cf"))
         for forma in {self._chave, urllib.parse.quote(self._chave, safe="")}:
             if forma:
                 texto = texto.replace(forma, "[chave]")
-        texto = " ".join(texto.split())
-        texto = "".join(c for c in texto if unicodedata.category(c) not in ("Cc", "Cf"))
         if len(texto) > LIMITE_DO_DETALHE:
             texto = texto[:LIMITE_DO_DETALHE - 1] + "…"
         return texto
 
     def _erro_http(self, erro: urllib.error.HTTPError) -> FalhaDoProvedor:
+        if 300 <= erro.code < 400:   # redirecionamento não seguido (ver _SemRedirecionar)
+            return FalhaDoProvedor(f"{self.nome} respondeu com um redirecionamento (HTTP {erro.code}), que não é "
+                                   "seguido porque a chave iria junto para outro endereço; confira o endereço "
+                                   "do provedor")
         if erro.code in (401, 403):   # o corpo nem é lido: pode ecoar a chave e não acrescenta nada
             return FalhaDoProvedor(f"{self.nome} recusou a chave (HTTP {erro.code}); confira a variável "
                                    f"{self.variavel_da_chave}")
