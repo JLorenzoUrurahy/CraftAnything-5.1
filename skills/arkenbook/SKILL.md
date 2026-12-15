@@ -105,6 +105,8 @@ python3 -I scripts/arkenbook.py exportar ~/livros/bolos --pdf --variacao marfim 
 | HTTP 400 | o modelo recusou um parâmetro do pedido | tentar outro modelo da lista |
 | HTTP 5xx, ou "não respondeu" | o provedor caiu ou demorou demais | rodar o mesmo comando de novo |
 | capítulo "cortado pelo limite" | o modelo gastou o limite de tokens antes de terminar (um modelo que raciocina pode gastá-lo pensando) | ler o fim do capítulo; se faltar, refazê-lo com outro modelo |
+| "gastou todo o limite de tokens antes de escrever" (capítulo em `erro`, sem texto) | o modelo usou o limite inteiro antes de escrever uma palavra; um modelo que raciocina pode gastá-lo todo pensando | não adianta repetir com o mesmo modelo: rodar `modelos`, escolher outro e rodar `escrever` com ele |
+| "redirecionamento (HTTP 3xx)" | o endereço do provedor mandou para outro lugar; o pedido não é seguido, para a chave não ir junto | avisar o usuário; não é algo que se resolve repetindo |
 
 ## Rodar o `escrever`
 

@@ -29,7 +29,10 @@ MAX_TOKENS_FICHA = 3000
 
 ARQUIVO_AVISOS = "avisos.log"
 ARQUIVO_TRAVA = "escrever.trava"
-TRAVA_RECENTE_SEGUNDOS = 10   # uma trava ainda sem PID e mais nova que isso é de quem acabou de criá-la
+TRAVA_RECENTE_SEGUNDOS = 10
+# capítulo vazio E cortado: repetir com o mesmo modelo gasta o mesmo limite de novo
+ERRO_LIMITE_SEM_TEXTO = ("o modelo gastou todo o limite de tokens antes de escrever qualquer texto (um modelo "
+                         "que raciocina pode gastá-lo todo pensando); tente outro modelo")   # uma trava ainda sem PID e mais nova que isso é de quem acabou de criá-la
 
 
 class LivroOcupado(Exception):
@@ -169,6 +172,8 @@ def _escrever_capitulo(pasta, livro, capitulo, provedor, modelo, resumo, ficha, 
                                                         prompt=prompts["capitulo"]),
                                MAX_TOKENS_CAPITULO)
         if not isinstance(texto, str) or not texto.strip():
+            if _parou_no_limite(provedor):
+                raise FalhaDoProvedor(ERRO_LIMITE_SEM_TEXTO)
             raise FalhaDoProvedor("o modelo devolveu o capítulo vazio")
     except FalhaDoProvedor as falha:
         capitulo.estado = "erro"

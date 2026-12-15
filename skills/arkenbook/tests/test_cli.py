@@ -724,3 +724,20 @@ def test_exportar_avisa_pelo_nome_capitulo_pronto_sem_texto(tmp_path, capsys):
     assert rodar("exportar", str(tmp_path), "--pdf") == 0
     linha = next(l for l in capsys.readouterr().out.splitlines() if "sem texto" in l)
     assert '2 "Dois"' in linha
+
+
+def test_escrever_com_capitulo_vazio_e_cortado_sugere_outro_modelo_e_nao_rodar_de_novo(
+        livro_em_tmp, monkeypatch, capsys):
+    class Pensador(ProvedorFalso):
+        cortado = False
+
+        def gerar(self, modelo, mensagens, max_tokens):
+            self.cortado = True
+            return ""
+
+    monkeypatch.setattr(provedores, "criar", lambda nome: Pensador())
+    capsys.readouterr()
+    assert rodar("escrever", str(livro_em_tmp), "--provedor", "openai", "--modelo", "m") == 1
+    erro = capsys.readouterr().err
+    assert "outro modelo" in erro and "limite" in erro
+    assert "Rode escrever de novo" not in erro

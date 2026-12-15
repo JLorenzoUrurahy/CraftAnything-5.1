@@ -22,7 +22,7 @@ if str(PASTA_DOS_SCRIPTS) not in sys.path:
 import briefing  # noqa: E402
 import provedores  # noqa: E402
 from continuidade import ARQUIVO_CONTINUIDADE, Ficha, ler_memoria, salvar_continuidade  # noqa: E402
-from escrever import ARQUIVO_AVISOS, LivroOcupado, PromptsInvalidos, escrever_livro, trava  # noqa: E402
+from escrever import ARQUIVO_AVISOS, ERRO_LIMITE_SEM_TEXTO, LivroOcupado, PromptsInvalidos, escrever_livro, trava  # noqa: E402
 from imprimir import FalhaNaImpressao, aviso_de_medianiz, contar_paginas, imprimir_pdf  # noqa: E402
 from livro import IDIOMAS, Capitulo, Livro, carregar, caminho_capitulo, salvar  # noqa: E402
 from montar_html import FORMATOS, NIVEIS, montar  # noqa: E402
@@ -262,7 +262,11 @@ def comando_escrever(args) -> int:
     for capitulo in com_erro:
         dizer(f"erro no capítulo {capitulo.numero}: {capitulo.erro}", file=sys.stderr)
     if com_erro:
-        dizer("Rode escrever de novo para continuar de onde parou.", file=sys.stderr)
+        if all(c.erro == ERRO_LIMITE_SEM_TEXTO for c in com_erro):
+            dizer("Escolha outro modelo com o comando modelos e rode escrever com ele no --modelo.",
+                  file=sys.stderr)
+        else:
+            dizer("Rode escrever de novo para continuar de onde parou.", file=sys.stderr)
         return 1
     dizer("Todos os capítulos estão prontos.")
     return 0

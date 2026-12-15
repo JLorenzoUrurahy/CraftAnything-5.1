@@ -432,3 +432,29 @@ def test_prompt_da_ficha_pede_so_o_que_o_capitulo_trouxe_e_as_pendencias_complet
     assert "Não devolva apenas as diferenças" not in texto
     assert "somente o que este capítulo acrescentou ou mudou" in texto
     assert "lista completa" in texto
+
+
+# --- rodada 2: capítulo vazio e cortado -----------------------------------------------------------
+
+class GastaOLimitePensando(ProvedorBom):
+    """O capítulo volta vazio e cortado: o modelo gastou o limite inteiro antes de escrever."""
+
+    cortado = False
+
+    def gerar(self, modelo, mensagens, max_tokens):
+        self.cortado = _tipo(mensagens) == "capitulo"
+        return "" if self.cortado else super().gerar(modelo, mensagens, max_tokens)
+
+
+def test_capitulo_vazio_e_cortado_diz_que_o_modelo_gastou_o_limite_e_sugere_outro_modelo(tmp_path):
+    escrever_livro(tmp_path, GastaOLimitePensando(), "m")
+    capitulo = carregar(tmp_path).capitulos[0]
+    assert capitulo.estado == "erro"
+    assert "limite" in capitulo.erro and "outro modelo" in capitulo.erro and "pensando" in capitulo.erro
+    assert "de novo" not in capitulo.erro
+
+
+def test_capitulo_vazio_sem_corte_continua_sendo_resposta_vazia(tmp_path):
+    escrever_livro(tmp_path, ProvedorQueDevolve(""), "m")
+    capitulo = carregar(tmp_path).capitulos[0]
+    assert capitulo.estado == "erro" and "vazio" in capitulo.erro and "outro modelo" not in capitulo.erro
