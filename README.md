@@ -2,9 +2,9 @@
 
 Skills do Claude Code. A primeira faz **engenharia reversa de sites e web apps** com o [Craft Anything](https://github.com/storytold/craft-anything), a engine de análise em Rust da storytold. A segunda, o [ArkenBook](#arkenbook-escrever-um-livro-e-imprimir-em-pdf), escreve livros com IA e imprime em PDF.
 
-Dê uma URL e ela devolve: capturas da página em desktop e celular, cores, fontes e layout, as rotas e APIs que o código revela, o backend (tabelas, funções e tempo real do Supabase, Firebase), as bibliotecas usadas, a lista completa de links, o código que o site entrega ao navegador e um relatório. Também serve para **comparar dois sistemas** e montar um plano do que falta em um deles.
+Dê uma URL à skill de engenharia reversa e ela devolve: capturas da página em desktop e celular, cores, fontes e layout, as rotas e APIs que o código revela, o backend (tabelas, funções e tempo real do Supabase, Firebase), as bibliotecas usadas, a lista completa de links, o código que o site entrega ao navegador e um relatório. Também serve para **comparar dois sistemas** e montar um plano do que falta em um deles.
 
-Funciona em dois modos do Craft Anything:
+A engenharia reversa funciona em dois modos do Craft Anything:
 - **Clean room:** só o que um visitante vê (screenshots, textos, layout, menus).
 - **Deep:** o código que o site entrega ao navegador (JavaScript, módulos, chamadas de rede).
 
@@ -23,6 +23,8 @@ Depois, peça ao Claude algo como "faz engenharia reversa de https://exemplo.com
 
 ## Requisitos
 
+Da skill de engenharia reversa (os do ArkenBook estão na seção dele, mais abaixo):
+
 - Rust 1.97 ou mais novo, git e Python 3.
 - Um navegador Chromium ou Google Chrome no PATH.
 - A primeira execução compila o Craft Anything (alguns minutos):
@@ -33,6 +35,8 @@ bash skills/engenharia-reversa-web/scripts/install_craft_anything.sh
 
 ## Usar sem o Claude
 
+A engenharia reversa, direto no terminal:
+
 ```bash
 bash skills/engenharia-reversa-web/scripts/run_analysis.sh https://exemplo.com ./analise-exemplo /pricing /login
 ```
@@ -40,6 +44,8 @@ bash skills/engenharia-reversa-web/scripts/run_analysis.sh https://exemplo.com .
 Os caminhos no fim (`/pricing /login`) são páginas extras para visitar. Veja o que cada arquivo de saída contém em [`SKILL.md`](skills/engenharia-reversa-web/SKILL.md).
 
 ## Conteúdo
+
+Arquivos da skill de engenharia reversa:
 
 | Arquivo | Para que serve |
 |---|---|
@@ -55,7 +61,7 @@ Os caminhos no fim (`/pricing /login`) são páginas extras para visitar. Veja o
 
 ## Uso responsável
 
-Analise sites seus ou o que um site entrega publicamente a qualquer visitante. A skill não testa acesso a dados de outros usuários, não contorna login e nunca pede senha no chat: login é feito por você, numa janela do navegador.
+Com a skill de engenharia reversa, analise sites seus ou o que um site entrega publicamente a qualquer visitante. Ela não testa acesso a dados de outros usuários, não contorna login e nunca pede senha no chat: login é feito por você, numa janela do navegador.
 
 ## ArkenBook: escrever um livro e imprimir em PDF
 

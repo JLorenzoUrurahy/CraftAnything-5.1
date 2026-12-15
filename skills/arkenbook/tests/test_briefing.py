@@ -1,3 +1,5 @@
+import pytest
+
 from briefing import separar
 
 
@@ -20,3 +22,24 @@ def test_numeracao_repetida_ou_fora_de_ordem_nao_descarta_capitulo():  # Review 
 def test_marcador_no_meio_da_linha_nao_conta():
     g, caps = separar("use o marcador #CAP1 para separar")
     assert caps == [] and g == "use o marcador #CAP1 para separar"
+
+@pytest.mark.parametrize("linha, titulo", [
+    ("#CAP1: A massa", "A massa"),
+    ("#CAP1 - A massa", "A massa"),
+    ("#CAP1 — A massa", "A massa"),
+    ("#CAP1 – A massa", "A massa"),
+    ("#CAP1. A massa", "A massa"),
+    ("#CAP1) A massa", "A massa"),
+    ("#Capítulo 1: A massa", "A massa"),
+    ("#CAP1:", "Capítulo 1"),
+    ("#CAP1 Pão-de-ló: a massa", "Pão-de-ló: a massa"),
+    ("#CAP1 -ismos da confeitaria", "-ismos da confeitaria"),
+])
+def test_separador_no_comeco_do_titulo_sai(linha, titulo):
+    _, caps = separar(f"{linha}\nfale de massas")
+    assert caps == [(titulo, "fale de massas")]
+
+
+def test_bom_no_comeco_do_texto_nao_engole_o_primeiro_capitulo():
+    g, caps = separar("﻿#CAP1 Um\na\n#CAP2 Dois\nb")
+    assert g == "" and [t for t, _ in caps] == ["Um", "Dois"]

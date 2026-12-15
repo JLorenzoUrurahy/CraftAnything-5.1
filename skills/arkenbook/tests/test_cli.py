@@ -57,6 +57,21 @@ def test_novo_cria_livro_json_com_os_capitulos_do_briefing(tmp_path):
     assert [c.titulo for c in livro.capitulos] == ["Um", "Dois"]
 
 
+
+def test_novo_le_briefing_com_bom_e_titulo_com_separador(tmp_path):
+    (tmp_path / "b.md").write_text("tom leve\n#CAP1: Um\na\n#CAP2 - Dois\nb", encoding="utf-8-sig")
+    assert rodar("novo", str(tmp_path), "--briefing", str(tmp_path / "b.md"),
+                 "--titulo", "T", "--autor", "A") == 0
+    livro = carregar(tmp_path)
+    assert livro.briefing == "tom leve"
+    assert [c.titulo for c in livro.capitulos] == ["Um", "Dois"]
+
+
+def test_sumario_de_arquivo_com_bom(livro_em_tmp):
+    (livro_em_tmp / "s.md").write_text("#CAP1 Um\na\n#CAP2 Dois\nb\n#CAP3 Três\nc", encoding="utf-8-sig")
+    assert rodar("sumario", str(livro_em_tmp), "--de", str(livro_em_tmp / "s.md"), "--descartar") == 0
+    assert [c.titulo for c in carregar(livro_em_tmp).capitulos] == ["Um", "Dois", "Três"]
+
 def test_novo_sem_marcador_avisa_que_falta_sumario(tmp_path, capsys):
     (tmp_path / "b.md").write_text("um livro sobre bolos", encoding="utf-8")
     rodar("novo", str(tmp_path), "--briefing", str(tmp_path / "b.md"), "--titulo", "T", "--autor", "A")

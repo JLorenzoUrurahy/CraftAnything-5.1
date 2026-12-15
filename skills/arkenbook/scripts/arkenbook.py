@@ -45,7 +45,7 @@ def _estilos_existentes() -> list[str]:
 
 def _ler_arquivo(caminho: str, o_que: str) -> str:
     try:
-        return Path(caminho).read_text(encoding="utf-8")
+        return Path(caminho).read_text(encoding="utf-8-sig")   # aceita o BOM de editores no Windows
     except FileNotFoundError:
         raise ErroDeUso(f"{o_que} não encontrado: {caminho}") from None
     except (OSError, UnicodeDecodeError) as erro:

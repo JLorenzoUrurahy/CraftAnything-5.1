@@ -1,7 +1,8 @@
 """Monta o HTML do livro: um arquivo só, com o CSS embutido, pronto para abrir no navegador e imprimir.
 
-O texto dos capítulos é dado, nunca marcação: escapa-se tudo com html.escape ANTES de converter o
-markdown mínimo que o próprio motor produz. Só biblioteca padrão; nenhuma rede, nenhuma fonte baixada."""
+O texto dos capítulos vem do modelo e é dado, nunca marcação: escapa-se tudo com html.escape ANTES de
+reconhecer o markdown mínimo que o prompt do capítulo permite (subtítulo, negrito, itálico, listas,
+citação, quebra de cena); o resto sai como texto. Só biblioteca padrão; nenhuma rede, nenhuma fonte baixada."""
 import html
 import json
 import re
@@ -38,13 +39,15 @@ COLUNA_MM = {"celular": 75.0, "a4": 125.0, "a5": 117.0, "6x9": 123.0}
 PARTE_INTERNA = 0.4
 # Piso das margens, (interna, externa) em mm. A KDP exige no mínimo 9,5mm de margem externa em 6x9 e
 # mais na lombada conforme as páginas (12,7mm de 151 a 300 páginas); o piso vale para todo formato.
-# Acima de 300 páginas a lombada exige mais: só se sabe depois de imprimir, fica para uma tarefa posterior.
+# Acima de 300 páginas a lombada exige mais. O número de páginas só se sabe depois de imprimir e não há
+# segunda passada: o exportar compara a margem interna com a exigência da KDP e avisa.
 PISO_MARGEM_MM = {"celular": (5.0, 6.0), "a4": (20.0, 25.0), "a5": (12.7, 15.0), "6x9": (12.7, 15.0)}
 # --densidade governa a ENTRELINHA (15.1: entrelinha atada ao corpo). A medida é da COLUNA_MM.
 DENSIDADES = {"compacta": 1.35, "confortavel": 1.5, "arejada": 1.7}
 MARGEM_SUPERIOR, MARGEM_INFERIOR = 0.10, 0.11
 # ESTIMATIVA: largura média de um caractere de texto corrido, em em, nas fontes serifadas da pilha.
-# A medição real (renderizar e contar) cabe a uma tarefa posterior.
+# Não é medida em cada livro (seria preciso renderizar e contar): é o fator com que se chegou à
+# COLUNA_MM acima, e os testes da medida o usam.
 LARGURA_MEDIA_CARACTERE = 0.48
 
 def _mm(valor: str) -> float:
@@ -133,7 +136,7 @@ def _css_formato(formato: str, valores: dict[str, str], nivel: str) -> str:
     """Bloco com tudo que depende do formato: size, margens, corpo e escala, calculados aqui
     porque o Chromium não resolve custom properties dentro de @page."""
     largura, altura = FORMATOS[formato]
-    w, h = _mm(largura), _mm(altura)
+    h = _mm(altura)
     _, interna, externa = geometria_mm(formato, nivel)
     escala = float(valores["--escala"])
     tamanhos = "".join(f"  --t{n}: {_num(escala ** n)}em;\n" for n in range(0, 5))
