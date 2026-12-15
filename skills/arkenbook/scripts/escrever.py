@@ -30,6 +30,9 @@ MAX_TOKENS_FICHA = 3000
 ARQUIVO_AVISOS = "avisos.log"
 ARQUIVO_TRAVA = "escrever.trava"
 TRAVA_RECENTE_SEGUNDOS = 10
+# a linha do avisos.log de um capítulo cortado (o verificar a mostra separada das do resumo e da ficha)
+AVISO_CAPITULO_CORTADO = ("o modelo parou no limite de tokens e o texto pode ter ficado sem o fim; o capítulo "
+                          "foi guardado assim mesmo")
 # capítulo vazio E cortado: repetir com o mesmo modelo gasta o mesmo limite de novo
 ERRO_LIMITE_SEM_TEXTO = ("o modelo gastou todo o limite de tokens antes de escrever qualquer texto (um modelo "
                          "que raciocina pode gastá-lo todo pensando); tente outro modelo")   # uma trava ainda sem PID e mais nova que isso é de quem acabou de criá-la
@@ -190,11 +193,9 @@ def _escrever_capitulo(pasta, livro, capitulo, provedor, modelo, resumo, ficha, 
     salvar_capitulo(capitulo, pasta)      # o capítulo é o que custou dinheiro: vai a disco antes do resto
     salvar(livro, pasta, textos=False)
     if capitulo.cortado:
-        aviso = ("o modelo parou no limite de tokens e o texto pode ter ficado sem o fim; o capítulo foi "
-                 "guardado assim mesmo")
-        _avisar(pasta, capitulo.numero, aviso)
+        _avisar(pasta, capitulo.numero, AVISO_CAPITULO_CORTADO)
         if ao_avisar:
-            ao_avisar(f"capítulo {capitulo.numero}: {aviso}.")
+            ao_avisar(f"capítulo {capitulo.numero}: {AVISO_CAPITULO_CORTADO}.")
     return True
 
 

@@ -741,3 +741,19 @@ def test_escrever_com_capitulo_vazio_e_cortado_sugere_outro_modelo_e_nao_rodar_d
     erro = capsys.readouterr().err
     assert "outro modelo" in erro and "limite" in erro
     assert "Rode escrever de novo" not in erro
+
+
+def test_verificar_mostra_a_linha_de_capitulo_cortado_do_avisos_log_com_rotulo_proprio(tmp_path, capsys):
+    from escrever import AVISO_CAPITULO_CORTADO
+    _livro_para_verificar(tmp_path, ["Marina olhou o mar."], Ficha(personagens={"Marina": "x"}))
+    (tmp_path / "avisos.log").write_text(
+        f"capítulo 1: {AVISO_CAPITULO_CORTADO}\ncapítulo 1: resumo vazio; resumo anterior mantido\n",
+        encoding="utf-8")
+    assert rodar("verificar", str(tmp_path)) == 0
+    linhas = capsys.readouterr().out.splitlines()
+    rotulo_corte = next(i for i, l in enumerate(linhas) if "cortado" in l and l.startswith("avisos.log"))
+    assert "atualiza" not in linhas[rotulo_corte]
+    assert AVISO_CAPITULO_CORTADO in linhas[rotulo_corte + 1]
+    rotulo_memoria = next(i for i, l in enumerate(linhas) if "1 atualização falhou" in l)
+    assert "resumo vazio" in linhas[rotulo_memoria + 1]
+    assert AVISO_CAPITULO_CORTADO not in "\n".join(linhas[rotulo_memoria:rotulo_memoria + 2])

@@ -22,7 +22,8 @@ if str(PASTA_DOS_SCRIPTS) not in sys.path:
 import briefing  # noqa: E402
 import provedores  # noqa: E402
 from continuidade import ARQUIVO_CONTINUIDADE, Ficha, ler_memoria, salvar_continuidade  # noqa: E402
-from escrever import ARQUIVO_AVISOS, ARQUIVO_TRAVA, ERRO_LIMITE_SEM_TEXTO, LivroOcupado, PromptsInvalidos, escrever_livro, trava  # noqa: E402
+from escrever import (ARQUIVO_AVISOS, ARQUIVO_TRAVA, AVISO_CAPITULO_CORTADO, ERRO_LIMITE_SEM_TEXTO,  # noqa: E402
+                      LivroOcupado, PromptsInvalidos, escrever_livro, trava)
 from imprimir import FalhaNaImpressao, aviso_de_medianiz, contar_paginas, imprimir_pdf  # noqa: E402
 from livro import IDIOMAS, Capitulo, Livro, carregar, caminho_capitulo, salvar  # noqa: E402
 from montar_html import FORMATOS, NIVEIS, montar  # noqa: E402
@@ -376,10 +377,17 @@ def _imprimir_observacoes(observacoes) -> None:
 
 def _imprimir_avisos(pasta: str) -> None:
     avisos = _linhas_de_avisos(pasta)
-    if avisos:
-        print(f"{ARQUIVO_AVISOS}: {_plural(len(avisos), 'atualização falhou', 'atualizações falharam')} "
+    cortes = [linha for linha in avisos if AVISO_CAPITULO_CORTADO in linha]
+    memoria = [linha for linha in avisos if AVISO_CAPITULO_CORTADO not in linha]
+    if cortes:
+        print(f"{ARQUIVO_AVISOS}: {_plural(len(cortes), 'capítulo cortado', 'capítulos cortados')} pelo limite "
+              "de tokens ao escrever (o fim pode estar faltando):")
+        for linha in cortes:
+            print(f"  {_limpar(linha)}")
+    if memoria:
+        print(f"{ARQUIVO_AVISOS}: {_plural(len(memoria), 'atualização falhou', 'atualizações falharam')} "
               "ao escrever (resumo ou ficha):")
-        for linha in avisos:
+        for linha in memoria:
             print(f"  {_limpar(linha)}")
 
 
