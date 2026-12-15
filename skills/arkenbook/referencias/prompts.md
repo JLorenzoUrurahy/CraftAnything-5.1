@@ -40,4 +40,8 @@ A ficha tem exatamente estes campos:
 - "estilo": objeto, aspecto da voz do livro (tom, ritmo, pessoa narrativa) para a regra a seguir
 - "pendencias": lista de frases curtas com fios soltos que o livro ainda precisa resolver
 
+A regra de não apagar vale para todos os campos, exceto "pendencias". Nesse campo devolva
+somente os fios que seguem ainda em aberto depois deste capítulo: remova os que o capítulo
+resolveu e inclua os que ele abriu. Se o capítulo resolveu todos, devolva a lista vazia.
+
 Responda somente com JSON válido, sem cercas de código, sem texto antes ou depois.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Linha de comando do ArkenBook: novo, sumario, modelos, escrever, status, exportar.
+"""Linha de comando do ArkenBook: novo, sumario, modelos, escrever, status, verificar, exportar.
 
-Códigos de saída: 0 deu certo; 2 erro de uso (argumento, arquivo, pasta, chave, opção
-desconhecida, nada a fazer); 1 falha do provedor ou da impressão. A saída normal vai para
+Códigos de saída: 0 deu certo; 3 o verificar achou algo a conferir; 2 erro de uso (argumento,
+arquivo, pasta, chave, opção desconhecida, nada a fazer); 1 falha do provedor ou da impressão. A saída normal vai para
 o stdout e cada erro para o stderr, em uma linha. Nunca imprime o valor de uma variável de
 ambiente. Só biblioteca padrão.
 """
@@ -18,10 +18,12 @@ if str(PASTA_DOS_SCRIPTS) not in sys.path:
 
 import briefing  # noqa: E402
 import provedores  # noqa: E402
-from escrever import escrever_livro  # noqa: E402
+from continuidade import ler_continuidade  # noqa: E402
+from escrever import ARQUIVO_AVISOS, escrever_livro  # noqa: E402
 from imprimir import FalhaNaImpressao, aviso_de_medianiz, contar_paginas, imprimir_pdf  # noqa: E402
 from livro import Capitulo, Livro, carregar, caminho_capitulo, salvar  # noqa: E402
 from montar_html import FORMATOS, NIVEIS, montar  # noqa: E402
+from verificar import verificar  # noqa: E402
 
 PASTA_DOS_ESTILOS = PASTA_DOS_SCRIPTS.parent / "estilos"
 IDIOMAS = ("pt", "en", "es")
@@ -259,6 +261,55 @@ def comando_status(args) -> int:
     return 0
 
 
+# --- verificar ----------------------------------------------------------------------------
+
+CODIGO_COM_ACHADOS = 3
+
+_FRASES_DOS_ACHADOS = {
+    "nome-fora-da-ficha": 'o nome "{}" não está na ficha: confira se é um personagem ou lugar novo, '
+                          'ou um nome trocado',
+    "termo-grafado-diferente": "grafia diferente da que a ficha fixou: {}",
+    "pendencia-aberta": "o livro acabou e esta pendência não foi fechada: {}",
+    "tamanho-fora-do-alvo": "capítulo fora do tamanho dos demais: {}",
+}
+
+
+def _frase_do_achado(achado) -> str:
+    modelo = _FRASES_DOS_ACHADOS.get(achado.tipo)
+    return modelo.format(achado.detalhe) if modelo else achado.detalhe
+
+
+def _linhas_de_avisos(pasta: str) -> list[str]:
+    try:
+        texto = (Path(pasta) / ARQUIVO_AVISOS).read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return []
+    return [linha for linha in texto.splitlines() if linha.strip()]
+
+
+def comando_verificar(args) -> int:
+    livro = _carregar_livro(args.pasta)
+    ficha, resumo = ler_continuidade(Path(args.pasta))
+    achados = verificar(livro, ficha, resumo)
+    if achados:
+        print(f"{_plural(len(achados), 'ponto a conferir', 'pontos a conferir')}:")
+        capitulo_atual = None
+        for achado in achados:
+            if achado.capitulo != capitulo_atual:
+                capitulo_atual = achado.capitulo
+                print("O livro inteiro:" if capitulo_atual == 0 else f"Capítulo {capitulo_atual}:")
+            print(f"  - {_frase_do_achado(achado)}")
+    else:
+        print("O livro passou na verificação: nenhum ponto a conferir.")
+    avisos = _linhas_de_avisos(args.pasta)
+    if avisos:
+        print(f"{ARQUIVO_AVISOS}: {_plural(len(avisos), 'atualização falhou', 'atualizações falharam')} "
+              "ao escrever (resumo ou ficha):")
+        for linha in avisos:
+            print(f"  {linha}")
+    return CODIGO_COM_ACHADOS if achados else 0
+
+
 # --- exportar -----------------------------------------------------------------------------
 
 def comando_exportar(args) -> int:
@@ -349,6 +400,10 @@ def _parser() -> argparse.ArgumentParser:
     status = sub.add_parser("status", help="mostra quantos capítulos estão prontos e quais falharam")
     status.add_argument("pasta")
     status.set_defaults(funcao=comando_status)
+
+    verificar_ = sub.add_parser("verificar", help="confere a coerência do livro com a ficha, sem usar a rede")
+    verificar_.add_argument("pasta")
+    verificar_.set_defaults(funcao=comando_verificar)
 
     exportar = sub.add_parser("exportar", help="monta o livro e imprime em PDF")
     exportar.add_argument("pasta")

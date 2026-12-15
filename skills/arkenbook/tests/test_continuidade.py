@@ -157,3 +157,41 @@ def test_ler_ficha_com_resposta_que_nao_e_texto_mantem_a_anterior_e_avisa():
 def test_continuidade_com_aninhamento_absurdo_da_ficha_vazia(tmp_path):
     (tmp_path / "continuidade.json").write_text("[" * 100000, encoding="utf-8")
     assert ler_continuidade(tmp_path) == (Ficha(), "")
+
+
+def test_pendencia_resolvida_some_da_ficha():
+    anterior = Ficha(pendencias=["quem matou o rei", "onde está o mapa"])
+    nova, aviso = ler_ficha('{"pendencias": ["onde está o mapa"]}', anterior)
+    assert nova.pendencias == ["onde está o mapa"] and aviso == ""
+
+
+def test_lista_vazia_de_pendencias_fecha_tudo():
+    nova, _ = ler_ficha('{"pendencias": []}', Ficha(pendencias=["quem matou o rei"]))
+    assert nova.pendencias == []
+
+
+def test_pendencias_ausente_mantem_a_lista_anterior():
+    nova, _ = ler_ficha('{"fatos": ["a torre caiu"]}', Ficha(pendencias=["quem matou o rei"]))
+    assert nova.pendencias == ["quem matou o rei"]
+
+
+def test_pendencias_que_nao_e_lista_mantem_a_anterior_e_avisa():
+    nova, aviso = ler_ficha('{"pendencias": "nada"}', Ficha(pendencias=["quem matou o rei"]))
+    assert nova.pendencias == ["quem matou o rei"] and aviso != ""
+
+
+def test_pendencias_novas_substituem_e_itens_que_nao_sao_texto_avisam():
+    nova, aviso = ler_ficha('{"pendencias": ["a", 3, "a", "b"]}', Ficha(pendencias=["velha"]))
+    assert nova.pendencias == ["a", "b"] and aviso != ""
+
+
+def test_fatos_continuam_acumulando_mesmo_quando_pendencias_substitui():
+    anterior = Ficha(fatos=["a torre caiu"], pendencias=["x"])
+    nova, _ = ler_ficha('{"fatos": ["o rei morreu"], "pendencias": []}', anterior)
+    assert nova.fatos == ["a torre caiu", "o rei morreu"]
+    assert nova.pendencias == []
+
+
+def test_prompt_da_ficha_manda_pendencias_so_com_o_que_segue_aberto():
+    texto = carregar_prompt("ficha")
+    assert "ainda em aberto" in texto and "resolveu" in texto

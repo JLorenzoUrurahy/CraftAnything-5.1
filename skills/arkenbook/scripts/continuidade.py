@@ -23,6 +23,7 @@ ARQUIVO_CONTINUIDADE = "continuidade.json"
 
 CAMPOS_DICT = ("personagens", "lugares", "termos", "estilo")
 CAMPOS_LISTA = ("fatos", "pendencias")
+CAMPO_SUBSTITUIDO = "pendencias"  # as demais listas só acumulam
 
 
 @dataclass
@@ -40,7 +41,10 @@ def _copia(ficha: Ficha) -> Ficha:
 
 
 def _mesclar(dados: dict, anterior: Ficha) -> tuple[Ficha, str]:
-    """Soma `dados` à ficha anterior, campo a campo. Tipos errados são ignorados e avisados."""
+    """Soma `dados` à ficha anterior, campo a campo; só `pendencias` é substituída.
+
+    Tipos errados são ignorados e avisados.
+    """
     ficha = _copia(anterior)
     avisos = []
     for campo in CAMPOS_DICT:
@@ -63,12 +67,14 @@ def _mesclar(dados: dict, anterior: Ficha) -> tuple[Ficha, str]:
         if not isinstance(valor, list):
             avisos.append(f"campo '{campo}' ignorado: esperava uma lista")
             continue
-        destino = getattr(ficha, campo)
+        # 'fatos' só cresce; 'pendencias' é o que segue aberto e a lista do modelo a substitui
+        destino = [] if campo == CAMPO_SUBSTITUIDO else getattr(ficha, campo)
         for item in valor:
             if not isinstance(item, str):
                 avisos.append(f"item de '{campo}' ignorado: esperava texto")
             elif item not in destino:
                 destino.append(item)
+        setattr(ficha, campo, destino)
     return ficha, "; ".join(avisos)
 
 

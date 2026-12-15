@@ -3,6 +3,7 @@ import pytest
 
 import arkenbook
 import provedores
+from continuidade import Ficha, salvar_continuidade
 from livro import Capitulo, Livro, caminho_capitulo, carregar, salvar
 
 
@@ -409,6 +410,59 @@ def test_status_conta_prontos_e_pendentes(livro_em_tmp, capsys):
 
 def test_status_sem_livro_sai_com_2(tmp_path):
     assert rodar("status", str(tmp_path)) == 2
+
+
+# --- verificar ----------------------------------------------------------------------------
+
+def _livro_para_verificar(pasta, textos, ficha=None, resumo=""):
+    capitulos = [Capitulo(n, f"Cap {n}", "p", "pronto", t) for n, t in enumerate(textos, start=1)]
+    salvar(Livro("Livro", "Autora", "pt", "editorial-classico", "celular", "b", capitulos), pasta)
+    salvar_continuidade(pasta, ficha or Ficha(), resumo)
+
+
+def test_verificar_livro_coerente_sai_com_0_e_diz_que_passou(tmp_path, capsys):
+    _livro_para_verificar(tmp_path, ["Marina olhou o mar.", "Marina viu o cais.", "Marina saiu do porto."],
+                          Ficha(personagens={"Marina": "a capitã"}), resumo="fio " * 500)
+    assert rodar("verificar", str(tmp_path)) == 0
+    assert "passou" in capsys.readouterr().out
+
+
+def test_verificar_com_achado_sai_com_3_e_agrupa_por_capitulo(tmp_path, capsys):
+    _livro_para_verificar(
+        tmp_path, ["Marina olhou o mar.", "Marina viu Teodoro e Rui.", "Marina viu Teodoro.", "Fim."],
+        Ficha(personagens={"Marina": "a capitã"}, pendencias=["quem matou o rei"]),
+        resumo="curto")
+    assert rodar("verificar", str(tmp_path)) == 3
+    saida = capsys.readouterr().out
+    linhas = saida.splitlines()
+    assert linhas.count("Capítulo 2:") == 1 and "Capítulo 3:" not in saida   # Teodoro só no primeiro
+    depois = linhas[linhas.index("Capítulo 2:") + 1:]
+    assert 'o nome "Rui"' in depois[0] and 'o nome "Teodoro"' in depois[1]
+    assert "Capítulo 4:" in saida and "quem matou o rei" in saida
+    assert "O livro inteiro:" in saida and "resumo tem 1 palavras" in saida
+    assert saida.index("O livro inteiro:") < saida.index("Capítulo 2:")
+
+
+def test_verificar_mostra_as_linhas_do_avisos_log_sem_mudar_o_codigo(tmp_path, capsys):
+    _livro_para_verificar(tmp_path, ["Marina olhou o mar."], Ficha(personagens={"Marina": "x"}))
+    (tmp_path / "avisos.log").write_text("capítulo 1: resumo falhou\ncapítulo 2: ficha falhou\n",
+                                         encoding="utf-8")
+    assert rodar("verificar", str(tmp_path)) == 0
+    saida = capsys.readouterr().out
+    assert "2 atualizações falharam" in saida
+    assert "capítulo 1: resumo falhou" in saida and "capítulo 2: ficha falhou" in saida
+
+
+def test_verificar_sem_avisos_log_nao_fala_dele(tmp_path, capsys):
+    _livro_para_verificar(tmp_path, ["Marina olhou o mar."], Ficha(personagens={"Marina": "x"}))
+    (tmp_path / "avisos.log").write_text("", encoding="utf-8")
+    assert rodar("verificar", str(tmp_path)) == 0
+    assert "avisos.log" not in capsys.readouterr().out
+
+
+def test_verificar_sem_livro_sai_com_2(tmp_path, capsys):
+    assert rodar("verificar", str(tmp_path)) == 2
+    assert "livro.json" in capsys.readouterr().err
 
 
 # --- exportar -----------------------------------------------------------------------------

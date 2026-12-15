@@ -45,7 +45,7 @@ Sem marcador nenhum, o `novo` grava o livro com zero capítulos e avisa que falt
 
 ## Os subcomandos
 
-Ordem de uma execução normal: `novo`, `sumario`, `modelos`, `escrever`, `status`, `exportar`.
+Ordem de uma execução normal: `novo`, `sumario`, `modelos`, `escrever`, `status`, `verificar`, `exportar`.
 
 ```bash
 # 1. cria o livro e lista os capítulos detectados (recusa uma pasta que já tem livro)
@@ -64,15 +64,19 @@ python3 -I scripts/arkenbook.py escrever ~/livros/bolos --provedor openai --mode
 # 5. quantos prontos, quantos pendentes, e a mensagem de cada capítulo com erro
 python3 -I scripts/arkenbook.py status ~/livros/bolos
 
-# 6. monta e imprime ~/livros/bolos/livro.pdf
+# 6. confere o livro contra a ficha e o resumo, sem rede e sem custo
+python3 -I scripts/arkenbook.py verificar ~/livros/bolos
+
+# 7. monta e imprime ~/livros/bolos/livro.pdf
 python3 -I scripts/arkenbook.py exportar ~/livros/bolos --pdf --variacao marfim --nivel medio
 ```
 
 - `--provedor` é `openai`, `anthropic` ou `google`. O `<modelo>` é um dos nomes que `modelos` listou; mostre a lista ao usuário e deixe-o escolher.
 - `sumario --de ARQ` usa o mesmo formato de marcador do briefing (o texto antes do primeiro marcador é ignorado). Casa os capítulos pelo título: o texto já escrito acompanha o título, e um capítulo renomeado na mesma posição mantém o texto. Para cada renomeação com texto o comando imprime uma linha `capítulo N: "A" virou "C"…`: leia cada uma ao usuário e confirme que é uma renomeação e não a troca por um capítulo novo. O comando apaga os arquivos dos capítulos antigos que substituiu e lista cada um (`arquivo removido: …`); nunca toca em outro arquivo. Um arquivo sem nenhum marcador é recusado (código 2). Se o novo sumário apagaria texto já escrito, o comando recusa e nomeia os capítulos; `--descartar` aceita a perda (confirme com o usuário antes).
+- `verificar` lista, por capítulo, o que vale conferir: nome próprio que não está na ficha, termo escrito diferente do que a ficha fixou, pendência ainda aberta com o livro todo pronto, capítulo bem maior ou menor que os outros, resumo ou ficha fora do tamanho. Depois mostra as linhas do `avisos.log` (atualizações de resumo ou ficha que falharam). Mostre ao usuário e deixe-o decidir o que corrigir. A checagem de nomes é uma heurística e aponta a mais, principalmente em inglês (dias, meses, nacionalidades): cada achado é para conferir, não prova de erro.
 - `exportar` exige `--pdf` e ao menos um capítulo `pronto`. `--variacao` é a paleta e as fontes do estilo (padrão: a primeira); `--nivel` é o tamanho da letra: `pequeno`, `medio` ou `grande`. Ao fim, diz o número de páginas e, se algum capítulo não estava `pronto`, quantos ficaram de fora do PDF: repasse essa linha ao usuário.
 
-**Códigos de saída:** `0` deu certo; `2` erro de uso (argumento, arquivo ou pasta errados, chave ausente, provedor, estilo, formato, variação ou nível desconhecidos, livro sem capítulos, nada a exportar); `1` falha do provedor ou da impressão. Em `1` a mensagem do provedor aparece, sem a chave.
+**Códigos de saída:** `0` deu certo; `3` o `verificar` achou algo a conferir (não é falha); `2` erro de uso (argumento, arquivo ou pasta errados, chave ausente, provedor, estilo, formato, variação ou nível desconhecidos, livro sem capítulos, nada a exportar); `1` falha do provedor ou da impressão. Em `1` a mensagem do provedor aparece, sem a chave.
 
 ## Retomada
 
