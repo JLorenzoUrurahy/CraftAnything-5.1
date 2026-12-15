@@ -64,6 +64,8 @@ def _avisar(pasta: Path, numero: int, aviso: str) -> None:
 def _pid_vivo(pid: int) -> bool:
     if pid == os.getpid():
         return True
+    if os.name == "nt":   # no Windows nativo os.kill(pid, 0) encerra o processo: não se pergunta
+        return True
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -86,14 +88,16 @@ def trava(pasta: Path, ao_avisar=None):
     """Cria a trava da pasta (O_EXCL, com o PID dentro) e a remove ao sair, aconteça o que acontecer.
 
     Trava de um processo que não existe mais é velha: é trocada, com um aviso. Trava de um processo vivo
-    levanta LivroOcupado e não é tocada."""
+    levanta LivroOcupado e não é tocada. No Windows nativo toda trava existente conta como ocupada.
+    Um processo morto à força (kill -9) deixa o arquivo; a próxima rodada o troca."""
     caminho = Path(pasta) / ARQUIVO_TRAVA
     for tentativa in range(2):
         try:
             descritor = os.open(caminho, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         except FileExistsError:
             pid = _ler_pid(caminho)
-            if tentativa or (pid is not None and _pid_vivo(pid)):
+            # no Windows nativo não há como saber se o dono vive: a trava que existe está ocupada
+            if tentativa or os.name == "nt" or (pid is not None and _pid_vivo(pid)):
                 raise LivroOcupado(pid) from None
             if pid is None:
                 try:

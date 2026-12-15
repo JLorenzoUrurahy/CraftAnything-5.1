@@ -73,6 +73,7 @@ Esta skill é a primeira implementação do motor descrito em [`docs/arkenbook/p
 
 ### Requisitos
 
+- Linux, macOS ou WSL (no Windows nativo, a trava de um livro não se solta sozinha depois de uma queda).
 - Python 3. Não há pacote Python para instalar.
 - Node com o pacote `playwright` e o Chromium dele, só para o PDF:
 

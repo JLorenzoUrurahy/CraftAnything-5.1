@@ -14,7 +14,7 @@ Uma pasta é um livro. Os comandos rodam a partir da pasta desta skill.
 - `continuidade.json`: a memória do livro, isto é, o resumo corrido, a ficha (personagens, lugares, termos, fatos, pendências) e até que capítulo os dois cobrem. **Nunca apague nem edite este arquivo à mão**: sem ele o `escrever` precisa reler o livro inteiro para refazê-lo, e isso custa dinheiro.
 - `avisos.log`: as atualizações de resumo ou ficha que falharam enquanto o livro era escrito.
 - `livro.pdf`: o PDF do último `exportar`.
-- `escrever.trava`: só existe enquanto um `escrever` roda; guarda o PID dele. Some sozinha ao fim.
+- `escrever.trava`: existe enquanto um `escrever` (ou um `sumario --de`) roda e guarda o PID dele. Ao fim, num erro ou num Ctrl-C, ela é apagada; se o processo for morto à força, o arquivo fica, e o próximo `escrever` vê que o PID não existe mais e o troca (no Windows nativo não dá para ver: veja abaixo).
 
 ## Regras
 
@@ -24,6 +24,8 @@ Uma pasta é um livro. Os comandos rodam a partir da pasta desta skill.
 - Não invente nome de modelo: os nomes mudam. Use os que `modelos` listar.
 
 ## O que precisa estar instalado
+
+A skill é para Linux, macOS e WSL. No Windows nativo ela não sabe se o dono de uma trava ainda roda: toda `escrever.trava` existente conta como ocupada, e depois de uma queda é preciso apagá-la à mão.
 
 Python 3, e Node com o pacote `playwright` e o Chromium dele (só para o PDF). Não há pacote Python para instalar. Para o PDF, uma vez por máquina:
 
@@ -112,7 +114,7 @@ python3 -I scripts/arkenbook.py exportar ~/livros/bolos --pdf --variacao marfim 
 
 Um livro de verdade leva muito mais que alguns minutos, e um comando em primeiro plano é morto aos 2 minutos (10 no máximo). Rode o `escrever` **em segundo plano** (`run_in_background` da ferramenta Bash) e acompanhe com `status`, que lê o disco e não interfere. Cada linha de progresso (`capítulo N de T`) sai na hora.
 
-- **Nunca rode dois `escrever` na mesma pasta.** O segundo recusa (código `2`) e diz o PID do que está rodando.
+- **Nunca rode dois `escrever` na mesma pasta.** O segundo recusa (código `2`) numa linha que diz o PID do que está rodando, o caminho do `escrever.trava` e que, se nenhum `escrever` estiver rodando, apagar esse arquivo resolve. Antes de apagá-lo, confira com o usuário que não há outro `escrever` em andamento. O `sumario --de` também recusa enquanto um `escrever` roda na pasta.
 - **Interromper é seguro.** Cada capítulo vai a disco assim que chega, e a memória do livro avança capítulo a capítulo. Uma queda, um Ctrl-C (código `130`) ou um processo morto perde no máximo a chamada que estava no ar. Para retomar, rode o mesmo comando.
 
 ## Retomada

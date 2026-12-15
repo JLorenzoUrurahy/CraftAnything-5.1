@@ -452,6 +452,69 @@ def test_cada_linha_de_progresso_e_despejada_na_hora(tmp_path, monkeypatch):
     assert impressas and all(flush for _, flush in impressas), impressas
 
 
+def test_mensagem_de_livro_ocupado_nomeia_a_trava_e_diz_como_soltar(tmp_path, monkeypatch, capsys):
+    _livro(tmp_path)
+    (tmp_path / ARQUIVO_TRAVA).write_text(str(os.getpid()), encoding="utf-8")
+    assert _rodar_cli(tmp_path, Falso(), monkeypatch) == 2
+    erro = capsys.readouterr().err.strip()
+    assert len(erro.splitlines()) == 1
+    assert ARQUIVO_TRAVA in erro and "apague" in erro and "nenhum escrever" in erro
+
+
+def test_no_windows_trava_existente_e_tida_como_ocupada_sem_chamar_os_kill(tmp_path, monkeypatch, capsys):
+    import escrever
+    _livro(tmp_path)
+    morto = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"],
+                           capture_output=True, text=True, check=True).stdout.strip()
+    (tmp_path / ARQUIVO_TRAVA).write_text(morto, encoding="utf-8")
+
+    def proibido(*args):
+        raise AssertionError("no Windows os.kill(pid, 0) mata o processo")
+
+    class OsDoWindows:
+        """O os que o escrever vê: name "nt" e kill proibido; o resto é o os de verdade (o pathlib
+        desta máquina não aceita os.name trocado no módulo inteiro)."""
+        name = "nt"
+        kill = staticmethod(proibido)
+
+        def __getattr__(self, nome):
+            return getattr(os, nome)
+
+    monkeypatch.setattr(escrever, "os", OsDoWindows())
+    with pytest.raises(escrever.LivroOcupado):
+        with escrever.trava(tmp_path):
+            pass
+    monkeypatch.undo()
+    assert (tmp_path / ARQUIVO_TRAVA).read_text(encoding="utf-8") == morto   # não foi trocada
+
+
+def test_sumario_de_recusa_enquanto_um_escrever_roda(tmp_path, capsys):
+    _livro(tmp_path, n=3)
+    escrever_livro(tmp_path, Falso(), "m")
+    (tmp_path / ARQUIVO_TRAVA).write_text(str(os.getpid()), encoding="utf-8")
+    novo = tmp_path / "novo-sumario.md"
+    novo.write_text("## C2\nx\n## C1\nx\n## C3\nx\n", encoding="utf-8")
+    antes = (tmp_path / "livro.json").read_text(encoding="utf-8")
+    capsys.readouterr()
+    try:
+        codigo = arkenbook.main(["sumario", str(tmp_path), "--de", str(novo)])
+    except SystemExit as saida:
+        codigo = saida.code
+    assert codigo == 2
+    erro = capsys.readouterr().err.strip()
+    assert len(erro.splitlines()) == 1 and ARQUIVO_TRAVA in erro
+    assert (tmp_path / "livro.json").read_text(encoding="utf-8") == antes
+    assert _marca(tmp_path) == 3
+
+
+def test_sumario_de_solta_a_trava_que_tomou(tmp_path):
+    _livro(tmp_path, n=2)
+    novo = tmp_path / "novo-sumario.md"
+    novo.write_text("## C1\nx\n## C2\nx\n", encoding="utf-8")
+    assert arkenbook.main(["sumario", str(tmp_path), "--de", str(novo)]) == 0
+    assert not (tmp_path / ARQUIVO_TRAVA).exists()
+
+
 # --- A4: falhar antes de pagar ----------------------------------------------------------------
 
 def test_prompts_md_com_secao_quebrada_sai_com_2_sem_chamada_nenhuma(tmp_path, monkeypatch, capsys):

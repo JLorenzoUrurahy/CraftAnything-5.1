@@ -22,7 +22,7 @@ if str(PASTA_DOS_SCRIPTS) not in sys.path:
 import briefing  # noqa: E402
 import provedores  # noqa: E402
 from continuidade import ARQUIVO_CONTINUIDADE, Ficha, ler_memoria, salvar_continuidade  # noqa: E402
-from escrever import ARQUIVO_AVISOS, ERRO_LIMITE_SEM_TEXTO, LivroOcupado, PromptsInvalidos, escrever_livro, trava  # noqa: E402
+from escrever import ARQUIVO_AVISOS, ARQUIVO_TRAVA, ERRO_LIMITE_SEM_TEXTO, LivroOcupado, PromptsInvalidos, escrever_livro, trava  # noqa: E402
 from imprimir import FalhaNaImpressao, aviso_de_medianiz, contar_paginas, imprimir_pdf  # noqa: E402
 from livro import IDIOMAS, Capitulo, Livro, carregar, caminho_capitulo, salvar  # noqa: E402
 from montar_html import FORMATOS, NIVEIS, montar  # noqa: E402
@@ -147,7 +147,23 @@ def _apagar_arquivos_substituidos(livro: Livro, pasta: Path, caminhos_antigos: l
             print(f"arquivo removido: {arquivo.relative_to(pasta).as_posix()}")
 
 
+def _livro_ocupado(ocupado: LivroOcupado, pasta: Path, o_que_fazer: str) -> str:
+    """Uma linha: quem tem a trava, o que fazer, e que apagar a trava resolve se nada estiver rodando."""
+    quem = f"o processo {ocupado.pid}" if ocupado.pid else "outro processo"
+    return (f"{quem} já está escrevendo este livro; {o_que_fazer}. Se nenhum escrever estiver rodando, "
+            f"apague o arquivo {pasta / ARQUIVO_TRAVA} e rode de novo")
+
+
 def _trocar_sumario(pasta: Path, livro: Livro, arquivo: str, descartar: bool) -> int:
+    try:
+        with trava(pasta, ao_avisar=print):   # o escrever grava o livro.json enquanto roda
+            livro = _carregar_livro(str(pasta))
+            return _trocar_sumario_travado(pasta, livro, arquivo, descartar)
+    except LivroOcupado as ocupado:
+        raise ErroDeUso(_livro_ocupado(ocupado, pasta, "espere ele terminar para trocar o sumário")) from None
+
+
+def _trocar_sumario_travado(pasta: Path, livro: Livro, arquivo: str, descartar: bool) -> int:
     texto = _ler_arquivo(arquivo, "arquivo de sumário")
     marcadores = briefing.MARCADOR.search(texto)
     novos = briefing.separar(texto)[1]
@@ -245,9 +261,8 @@ def comando_escrever(args) -> int:
             resultado = escrever_livro(pasta, provedor, args.modelo, ao_progredir,
                                        modelo_auxiliar=args.modelo_auxiliar, ao_avisar=dizer)
     except LivroOcupado as ocupado:
-        quem = f"o processo {ocupado.pid}" if ocupado.pid else "outro processo"
-        raise ErroDeUso(f"{quem} já está escrevendo este livro; acompanhe com status e não rode dois "
-                        "escrever na mesma pasta") from None
+        raise ErroDeUso(_livro_ocupado(ocupado, pasta, "acompanhe com status e não rode dois escrever "
+                                                        "na mesma pasta")) from None
     except PromptsInvalidos as erro:
         raise ErroDeUso(f"{erro} Nada foi pedido ao modelo.") from None
     except provedores.FalhaDoProvedor as falha:
